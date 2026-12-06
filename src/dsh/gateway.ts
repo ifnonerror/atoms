@@ -9,6 +9,16 @@ import {
 import { readBoundedResponse } from "../model-response.js";
 import type { reserveAgentCall } from "./budget.js";
 import { AGENT_TIMEOUT_MS, MAX_MODEL_RESPONSE_BYTES } from "../limits.js";
+import {
+  anthropicEventsFromOpenAI,
+  anthropicToOpenAI,
+  usesOpenAIProtocol,
+  usesArkResponses,
+} from "./openai-compatible.js";
+import {
+  anthropicEventsFromArkResponses,
+  anthropicToArkResponses,
+} from "./ark-responses.js";
 /** Loopback credential broker: the runtime receives a disposable token, never platform/provider credentials. */
 export async function startDshGateway(options: {
   run: { id: string; claim: string };
@@ -79,19 +89,36 @@ export async function startDshGateway(options: {
       )
         throw Error("模型调用配置与任务不符");
       signal.throwIfAborted();
-      const url =
-        options.baseURL.replace(/\/$/, "") +
-        (options.baseURL.replace(/\/$/, "").endsWith("/v1")
-          ? "/messages"
-          : "/v1/messages");
+      const baseURL = options.baseURL.replace(/\/$/, "");
+      const arkResponses = usesArkResponses(baseURL);
+      const openAI = !arkResponses && usesOpenAIProtocol(baseURL);
+      const url = arkResponses
+        ? baseURL +
+          (/\/(?:v1|v3)$/.test(baseURL) ? "/responses" : "/v1/responses")
+        : openAI
+          ? baseURL +
+            (/\/(?:v1|v3)$/.test(baseURL)
+              ? "/chat/completions"
+              : "/v1/chat/completions")
+          : baseURL + (baseURL.endsWith("/v1") ? "/messages" : "/v1/messages");
       const headers = {
         "content-type": "application/json",
-        "x-api-key": options.key,
-        Authorization: `Bearer ${options.key}`,
-        "anthropic-version": "2023-06-01",
+        ...(arkResponses
+          ? { Authorization: `Bearer ${options.key}` }
+          : openAI
+            ? { Authorization: `Bearer ${options.key}` }
+            : {
+                Authorization: `Bearer ${options.key}`,
+                "x-api-key": options.key,
+                "anthropic-version": "2023-06-01",
+              }),
       };
       let inputTokens = 0;
       if (monetaryBudgetEnabled()) {
+        if (openAI || arkResponses)
+          throw Error(
+            "当前兼容协议要求 MODEL_BUDGET_MODE=disabled，直到配置兼容的 token 计数",
+          );
         const count = await fetch(url + "/count_tokens", {
           method: "POST",
           headers,
@@ -119,7 +146,13 @@ export async function startDshGateway(options: {
       const upstream = await fetch(url, {
         method: "POST",
         headers,
-        body: JSON.stringify(body),
+        body: JSON.stringify(
+          arkResponses
+            ? anthropicToArkResponses(body)
+            : openAI
+              ? anthropicToOpenAI(body)
+              : body,
+        ),
         signal,
         redirect: "error",
       });
@@ -127,12 +160,26 @@ export async function startDshGateway(options: {
         throw Error(`模型服务返回 HTTP ${upstream.status}；未自动重试`);
       if (!upstream.body) throw Error("模型响应为空");
       res.writeHead(200, { "content-type": "text/event-stream" });
-      let bytes = 0;
-      for await (const c of upstream.body) {
-        bytes += c.length;
-        if (bytes > MAX_MODEL_RESPONSE_BYTES)
-          throw Error("模型响应超过16MB安全边界");
-        if (!res.write(c)) await once(res, "drain", { signal });
+      if (openAI || arkResponses) {
+        const events = arkResponses
+          ? anthropicEventsFromArkResponses(upstream.body)
+          : anthropicEventsFromOpenAI(upstream.body);
+        for await (const event of events) {
+          const chunk = Buffer.from(
+            `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`,
+          );
+          if (chunk.length > MAX_MODEL_RESPONSE_BYTES)
+            throw Error("模型响应超过16MB安全边界");
+          if (!res.write(chunk)) await once(res, "drain", { signal });
+        }
+      } else {
+        let bytes = 0;
+        for await (const c of upstream.body) {
+          bytes += c.length;
+          if (bytes > MAX_MODEL_RESPONSE_BYTES)
+            throw Error("模型响应超过16MB安全边界");
+          if (!res.write(c)) await once(res, "drain", { signal });
+        }
       }
       res.end();
     } catch (error) {

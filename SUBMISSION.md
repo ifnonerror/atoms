@@ -1,0 +1,100 @@
+# Forma — ROOT AI Native 全栈工程师笔试
+
+候选人：liuww（请以最终提交人姓名为准）
+
+## 在线体验
+
+- Demo：待公网 Funnel 开通后填入
+- 源代码：https://github.com/ifnonerror/atoms
+
+无需注册。首次访问会创建 30 天有效的匿名私有工作空间；清除 Cookie
+后无法恢复匿名项目。
+
+## 产品定位
+
+Forma 是一个由 Agent 驱动的应用与演示文稿工作台。用户输入自然语言需求，
+Agent 在隔离工作区内创建文件、运行确定性检查并提交版本，工作台随后执行
+真实浏览器验收，将可交互结果嵌入独立预览来源。
+
+完整主流程：
+
+`需求输入 -> DSH Agent 工具循环 -> 生成源码 -> 浏览器验收 -> 保存版本 -> 隔离预览 -> 继续修改`
+
+核心能力：
+
+- 网页、工具和小游戏生成，支持真实交互、刷新恢复、源码查看和 ZIP 下载。
+- 原生 PPTX 生成与修改，支持页面预览、选中内容后 AI 批注修改、版本恢复和可编辑 PPTX 下载。
+- 深度研究模式，检索公开来源、抓取正文并把可引用证据注入后续产物。
+- 不可变版本、失败保留旧版本、显式重试和匿名访客数据隔离。
+
+## 实现思路与关键取舍
+
+选择模块化单体而不是一开始拆分微服务，优先保证面试时间内主流程完整、
+状态一致且容易复现。Fastify API、持久任务和 Agent Worker 共用一个代码库，
+但通过 lease、claim、revision 和幂等键约束并发与重复提交。
+
+Agent 使用官方 DSH SDK，模型自行决定文件工具和提交工具调用。宿主不把
+“模型声称完成”当成成功：网页必须通过真实 Chromium 加载和交互检查，PPTX
+必须通过结构、几何和导出检查，版本保存前还需要校验评论修改范围。
+
+当前火山引擎接入走 Responses API。DSH 与本机凭据代理之间保持 Anthropic
+Messages 协议，代理负责文本、图片、工具调用、工具结果和流式事件的协议
+转换。真实 API Key 只存在于服务端进程环境，DSH 子进程只拿到一次性代理
+Token。
+
+浏览器预览使用独立来源和 opaque iframe。生成的代码不能直接访问平台 API；
+它只能通过带项目约束和限流的 `window.projectData` 能力完成 JSON 持久化。
+
+## 技术栈
+
+- Node.js 24、TypeScript、Fastify、React、Vite
+- DSH Agent SDK、Volcengine Ark Responses API
+- PostgreSQL 兼容存储（本地使用 PGlite，生产目标为 PostgreSQL）
+- 本地文件对象存储（生产目标为私有 S3）
+- Docker 命令隔离、Playwright/Chromium 浏览器验收
+- `pptxgenjs` / `python-pptx` 和 OOXML 校验
+
+## 已完成的验证
+
+- `npm test`：166 个测试全部通过，零失败、零跳过。
+- `npm run build`：TypeScript 与前端生产构建通过。
+- 火山 Responses 真实工具调用通过，确认 `/api/v3/responses` 请求、
+  `function_call` 流式事件和 DSH `tool_use` 映射可用。
+- 使用火山模型完成一次真实网页生成并保存版本：
+  - 项目：`7e542430-8a9b-4b9c-8402-acd22ada0248`
+  - 版本：`666428f7-0dc4-4d76-8054-2e1a4cee4e73`
+  - 产物：`index.html`、`app.js`、`styles.css`
+  - 宿主 Chromium 主流程、刷新恢复和 390px 移动端检查通过。
+- 生成应用独立预览可加载，按钮交互和页面控制台检查通过。
+
+## 当前范围与限制
+
+- 公网 Demo 依赖本机 Tailscale Funnel；机器离线时链接不可用。
+- 火山模型仅使用面试提供的免费额度，额度耗尽后生成会暂停；应用侧当前
+  使用显式不计费预算模式，不能把未计量记录理解为零成本。
+- 当前公开候选部署使用本地 PGlite 和文件存储。正式生产应切换到
+  PostgreSQL、私有 S3 与独立解析服务，并配置持久备份和监控。
+- 生成任意复杂全栈后端、外部网络运行、视频和多人协作不在当前范围内。
+- 匿名项目绑定当前浏览器 Cookie，不提供注册、跨设备找回或团队权限。
+
+## 继续投入时的优先级
+
+1. 将运行状态、模型调用和错误率接入可观测性，并为免费额度增加硬预算。
+2. 迁移到托管 PostgreSQL、私有对象存储和独立解析服务，消除单机依赖。
+3. 扩大模板与一键起点，优先补产品落地页、看板、表单和教学演示模板。
+4. 增加真实用户测试与视觉回归，重点验证 PPTX 在 PowerPoint 中的编辑一致性。
+5. 再评估多人协作、分享权限和模板市场；这些能力不应先于核心生成稳定性。
+
+## 本地运行
+
+```powershell
+npm ci
+Copy-Item .env.example .env
+docker build -t forma-agent-sandbox:local -f Dockerfile.sandbox .
+npm run build
+npm test
+npm start
+```
+
+详细部署和模型配置见 [README.md](README.md) 与
+[docs/model-integration.md](docs/model-integration.md)。

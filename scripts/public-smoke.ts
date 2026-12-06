@@ -70,11 +70,15 @@ try {
   const api = await page.evaluate(async () => {
     const config = await fetch("/api/config");
     const projects = await fetch("/api/projects");
+    const projectBody = await projects.json();
     return {
       configStatus: config.status,
       config: await config.json(),
       projectsStatus: projects.status,
-      projectCount: ((await projects.json()).projects || []).length,
+      projectCount: (Array.isArray(projectBody)
+        ? projectBody
+        : projectBody.projects || []
+      ).length,
     };
   });
   if (api.configStatus !== 200 || api.projectsStatus !== 200)
@@ -92,7 +96,9 @@ try {
         const response = await fetch("/api/projects");
         return response.json();
       });
-      const project = projects.projects?.[0];
+      const project = (
+        Array.isArray(projects) ? projects : projects.projects || []
+      )[0];
       if (project?.current_version) {
         projectId = project.id;
         break;
@@ -124,7 +130,9 @@ try {
     const iframe = page.frameLocator('iframe[title="生成应用隔离预览"]');
     const generatedBody = await iframe.locator("body").innerText();
     if (!generatedBody.includes("上线测试成功"))
-      throw Error(`generated preview output mismatch: ${generatedBody.slice(0, 500)}`);
+      throw Error(
+        `generated preview output mismatch: ${generatedBody.slice(0, 500)}`,
+      );
     generation = {
       projectId,
       version: detail.current_version,
@@ -145,16 +153,26 @@ try {
     });
     const previewText = await page.locator("body").innerText();
     if (!previewText.includes("上线测试成功"))
-      throw Error(`public preview missing expected content: ${previewText.slice(0, 500)}`);
+      throw Error(
+        `public preview missing expected content: ${previewText.slice(0, 500)}`,
+      );
     const button = page.locator("button").first();
     const before = await page.locator("body").innerText();
     if (await button.count()) await button.click();
     await page.waitForTimeout(300);
     const after = await page.locator("body").innerText();
+    let afterReload = after;
+    if (await button.count()) {
+      await page.reload({ waitUntil: "networkidle" });
+      await page.waitForTimeout(300);
+      afterReload = await page.locator("body").innerText();
+    }
     publicPreview = {
       url: process.env.PUBLIC_PREVIEW_URL,
       text: previewText.slice(0, 500),
       interactionChanged: before !== after,
+      persistedAfterReload: after === afterReload,
+      afterReload: afterReload.slice(0, 500),
     };
     await page.screenshot({
       path: screenshot.replace(/\.png$/, "-preview.png"),

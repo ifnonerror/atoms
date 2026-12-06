@@ -26,7 +26,15 @@ npm run build
 npm start
 ```
 
-Set `MODEL_API_KEY`, `MODEL_NAME=deepseek-flash` and `MODEL_BASE_URL=https://api.deepseek.com/anthropic` using an account authorized for that model. Monetary mode defaults to `limited` and requires verified prices and a compatible token counter. An explicit operator choice `MODEL_BUDGET_MODE=disabled` skips monetary caps/counting and incurs real provider costs with **no application dollar ceiling**. It does not disable leases, concurrency, call-count or timeout bounds. Do not silently carry a local cost opt-out into public deployment. See [model configuration](docs/model-integration.md).
+Set `MODEL_API_KEY`, `MODEL_NAME` and `MODEL_BASE_URL` using an account authorized
+for that model. For Volcengine Ark, also set `MODEL_PROTOCOL=ark-responses` and
+`MODEL_BASE_URL=https://ark.cn-beijing.volces.com/api/v3`. Monetary mode defaults
+to `limited` and requires verified prices and a compatible token counter. An
+explicit operator choice `MODEL_BUDGET_MODE=disabled` skips monetary
+caps/counting and incurs real provider costs with **no application dollar
+ceiling**. It does not disable leases, concurrency, call-count or timeout
+bounds. Do not silently carry a local cost opt-out into public deployment. See
+[model configuration](docs/model-integration.md).
 
 - Workbench: http://localhost:4310
 - Separate-origin preview shell: http://localhost:4312
@@ -86,7 +94,7 @@ npm run verify:research -- "OpenAI official website documentation"
 npx tsx scripts/export-fixture.ts
 ```
 
-**161 tests pass, zero failed/skipped** on the current Windows source, including real headless Chromium checks for form persistence/reload, playable-game controls, disabled-control selection, visible storage failure, DSH correction/cancellation, DSH turn-stopping completion guards, general structured web recovery, binary read recovery, source-image evidence, Deep Research persistence/UI/SSRF handling, ownership, fencing, uploads and editable exports. Fixture tests are not called real AI evidence.
+**166 tests pass, zero failed/skipped** on the current Windows source, including real headless Chromium checks for form persistence/reload, playable-game controls, disabled-control selection, visible storage failure, DSH correction/cancellation, DSH turn-stopping completion guards, Ark Responses translation, general structured web recovery, binary read recovery, source-image evidence, Deep Research persistence/UI/SSRF handling, ownership, fencing, uploads and editable exports. Fixture tests are not called real AI evidence.
 
 Real-provider samples cover web creation/edit, source save/download, Docker command execution, game start/pause/refresh, direct 3-page PPTX generation, direct field edit and editable PPTX export/reopen. These bounded samples **do not establish arbitrary-app correctness or professional output quality**. Details are recorded in [Agent sandbox architecture](docs/agent-sandbox-architecture.md), [verification](docs/verification.md) and [billable acceptance](docs/live-acceptance.md).
 

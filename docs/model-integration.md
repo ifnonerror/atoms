@@ -37,9 +37,14 @@ Sources: https://api-docs.deepseek.com/ and https://api-docs.deepseek.com/guides
 
 # Model integration
 
-## Implemented transport
+## Implemented transports
 
-Only Anthropic-compatible **Messages** responses are implemented. A service offering only OpenAI Chat Completions or Responses is not interchangeable merely by changing its base URL. No paid fallback model is chosen automatically. Desktop ChatGPT/Codex access is not an application API credential.
+The broker supports Anthropic-compatible **Messages**, Volcengine Ark
+**Responses** (`MODEL_PROTOCOL=ark-responses`), and an explicit OpenAI Chat
+Completions compatibility mode. DSH still speaks Anthropic Messages to the
+loopback broker; the broker translates requests and streams for the selected
+provider. A provider is never selected automatically after another provider
+fails, and no paid fallback model is chosen.
 
 Copy `.env.example` to `.env` locally and configure:
 
@@ -54,6 +59,33 @@ MODEL_OUTPUT_USD_PER_MTOK=<verified output USD per million tokens>
 ```
 
 Never commit `.env`, paste a credential into chat, or prefix these settings with `VITE_`. The backend uses only the project-specific `MODEL_API_KEY` and `MODEL_BASE_URL`; ambient credentials from coding tools are not fallback credentials. Restart the server after configuration changes. A running old process does not gain the configuration automatically. Do not start a second process on the same embedded database directory.
+
+### Volcengine Ark Responses
+
+For Ark, use the account's exact model ID and the `/api/v3` base URL:
+
+```dotenv
+MODEL_NAME=deepseek-v4-1-flash-261017
+MODEL_BASE_URL=https://ark.cn-beijing.volces.com/api/v3
+MODEL_PROTOCOL=ark-responses
+MODEL_MAX_OUTPUT_TOKENS=8192
+MODEL_BUDGET_MODE=disabled
+MODEL_API_KEY=<server-only Ark key>
+```
+
+The broker posts to `/api/v3/responses`, translates text, images, tool calls
+and tool results, and maps Responses streaming events back to the Messages
+events expected by DSH. `MODEL_BUDGET_MODE=disabled` is required for this
+route until a compatible preflight token counter is configured. Enforce the
+account quota or a provider-side spending limit separately; application
+unmetered rows are not billing estimates.
+
+Run the optional one-call transport check without printing the key:
+
+```powershell
+$env:ARK_VERIFY_CONFIRM = "1-call"
+npm run verify:ark
+```
 
 The backend POSTs to `/v1/messages` (or `/messages` if the configured base already ends with `/v1`) with the provider-required `max_tokens` protocol capacity (DeepSeek default: 384K output tokens), artifact-specific system instructions, and one assembled user message. Selected images use base64 image blocks. Documents use typed extracted text/table/notes parts with source locations plus visible lossiness warnings, not original Office fidelity or native PDF input. Selected Office attachments also provide supported embedded raster images as private visual blocks; these are not automatically reusable artifact image IDs. Context includes current artifact, up to 50 recent messages and project-owned asset IDs. Attachments remain untrusted reference data.
 
@@ -88,10 +120,8 @@ All API/worker roles share the model_budget database ledger and serialize reserv
 
 Local tests prove concurrent admission, exact arithmetic, stale claims, replay refusal, counter/price rejection and actual process-restart persistence using PGlite. They also assert that rejected counter/budget checks do not send a generation POST and that HTTP errors retain reservations. Real PostgreSQL17 multi-process reservation, duplicate-dispatch refusal, worker-concurrency and killed-worker recovery checks now pass using an explicitly non-AI HTTP fixture and local object bytes; see [exact scope](infrastructure-verification.md). Local PostgreSQL service restart, real S3-compatible service and combined PostgreSQL/S3 checks now pass within the documented local scope; live provider billing and public-deployment acceptance remain unverified. See [updated infrastructure evidence](infrastructure-verification.md).
 
-
 ### Workflow strategy boundary
 
 `src/workflow.ts` defines the fixed generate-validate-v1 strategy and abort checks. `src/jobs.ts` owns lease-fenced state transitions, upload and atomic version commit. `src/handlers.ts` owns artifact-specific preparation/generation/validation; `src/model-context.ts` assembles authorized attachment/history context; `src/model.ts` owns provider transport. Deterministic validation tools are permission/schema/timeout bounded, not model-selected shell tools. Tests in worker-flow.test.ts exercise the actual worker with a local HTTP stub, including two web edits and edited slides/PPTX. They are not real model calls.
-
 
 Opt-in real-provider workflow: [live-acceptance.md](live-acceptance.md). Its script does not substitute stubs; its own regression tests are explicitly non-AI. Browser behavior, grounding semantics, Office visuals and public-delivery gates remain separate.

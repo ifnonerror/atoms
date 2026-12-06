@@ -20,6 +20,7 @@
     "verify:preview-embedding": "node --env-file-if-exists=.env --import tsx scripts/preview-embedding-check.ts",
     "verify:slides-editor": "node --env-file-if-exists=.env --import tsx scripts/slides-editor-ui-check.ts",
     "verify:research": "node --env-file-if-exists=.env --import tsx scripts/verify-research.ts",
+    "verify:ark": "node --env-file-if-exists=.env --import tsx scripts/verify-ark.ts",
     "verify:public": "node --env-file-if-exists=.env --import tsx scripts/public-smoke.ts",
     "sandbox:build": "docker build -t forma-agent-sandbox:local -f Dockerfile.sandbox .",
     "sandbox:smoke": "node --env-file-if-exists=.env --import tsx scripts/sandbox-smoke.ts",
