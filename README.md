@@ -1,6 +1,6 @@
 # Forma — AI application & presentation workbench
 
-**Local implementation; public delivery is not yet accepted.** Real DeepSeek generation, Agent file workspaces, Docker command isolation, web/game browser acceptance and direct native PPTX workflows have passed bounded local checks. Public HTTPS deployment, independent visitor acceptance, cost review and source publication remain outstanding. Missing model credentials never trigger a mock fallback.
+**Public candidate deployed; stable domain pending.** The live candidate currently uses the official DeepSeek Messages API. Real generation, Agent file workspaces, Docker command isolation, web/game browser acceptance, independent visitor checks and source publication have passed bounded checks. A fixed HTTPS domain and production PostgreSQL/S3/parser topology remain outstanding. Missing model credentials never trigger a mock fallback.
 
 ## What it builds
 

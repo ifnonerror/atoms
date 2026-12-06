@@ -46,10 +46,15 @@ Date: 2026-12-06
 4. The public browser harness called the source endpoint without its required
    `path` query. The harness now tests both source text and full ZIP download.
 
-## Current external limitation
+## Provider state after regression
 
-The supplied Volcengine Ark free quota now returns `HTTP 429`. New real model
-generations cannot be re-run until the quota resets or another authorized key
-is supplied. The failure path is verified and no longer misleading. All
-non-model browser, persistence, source, mobile, research, PPTX and export paths
-remain covered by the passing suite.
+The supplied Volcengine Ark free quota returned `HTTP 429`. The public
+candidate was switched back to the official DeepSeek Messages API rather than
+continuing to spend retry attempts against the exhausted quota.
+
+A fresh public generation after the switch succeeded and committed project
+`4eb358ef-7e4b-405c-9f11-c98c29e8cc03`, version
+`61b9983c-3db7-4dd8-adca-3d4af9abc9ee`, with no browser console errors. The
+minimal direct provider check also returned `官方DeepSeek调用成功`. Ark
+Responses support remains available for a later quota reset or replacement
+key.

@@ -37,10 +37,11 @@ Agent 使用官方 DSH SDK，模型自行决定文件工具和提交工具调用
 “模型声称完成”当成成功：网页必须通过真实 Chromium 加载和交互检查，PPTX
 必须通过结构、几何和导出检查，版本保存前还需要校验评论修改范围。
 
-当前火山引擎接入走 Responses API。DSH 与本机凭据代理之间保持 Anthropic
-Messages 协议，代理负责文本、图片、工具调用、工具结果和流式事件的协议
-转换。真实 API Key 只存在于服务端进程环境，DSH 子进程只拿到一次性代理
-Token。
+当前公网候选已切回官方 DeepSeek Anthropic Messages API，以保留火山免费
+额度恢复后的可切换能力。DSH 与本机凭据代理之间保持 Anthropic Messages
+协议；可选的火山接入会在代理层完成 Responses API 的文本、图片、工具调用、
+工具结果和流式事件转换。真实 API Key 只存在于服务端进程环境，DSH 子进程
+只拿到一次性代理 Token。
 
 浏览器预览使用独立来源和 opaque iframe。生成的代码不能直接访问平台 API；
 它只能通过带项目约束和限流的 `window.projectData` 能力完成 JSON 持久化。
@@ -48,7 +49,7 @@ Token。
 ## 技术栈
 
 - Node.js 24、TypeScript、Fastify、React、Vite
-- DSH Agent SDK、Volcengine Ark Responses API
+- DSH Agent SDK、官方 DeepSeek Messages API、可选 Volcengine Ark Responses
 - PostgreSQL 兼容存储（本地使用 PGlite，生产目标为 PostgreSQL）
 - 本地文件对象存储（生产目标为私有 S3）
 - Docker 命令隔离、Playwright/Chromium 浏览器验收
@@ -71,13 +72,18 @@ Token。
 - 公网主站、健康检查和独立预览连续 5 轮探测均返回 HTTP 200。
 - 火山额度不足时，界面会在约 3 秒内显示 HTTP 429 诊断、停止“任务进行中”
   状态、恢复输入框并提供“恢复需求以重试”。
+- 切回官方 DeepSeek 后再次完成公网真实生成：
+  - 项目：`4eb358ef-7e4b-405c-9f11-c98c29e8cc03`
+  - 版本：`61b9983c-3db7-4dd8-adca-3d4af9abc9ee`
+  - 浏览器控制台：无错误
 
 ## 当前范围与限制
 
 - 当前公网 Demo 使用 Cloudflare Quick Tunnel 连接本机服务；机器离线或
   Tunnel 重启后地址可能变化。稳定域名需开通 Tailscale Funnel 后替换。
-- 火山模型仅使用面试提供的免费额度，额度耗尽后生成会暂停；应用侧当前
-  使用显式不计费预算模式，不能把未计量记录理解为零成本。
+- 当前运行使用官方 DeepSeek；火山接入保留，但其面试免费额度已经返回
+  HTTP 429。应用侧当前使用显式不计费预算模式，不能把未计量记录理解为
+  零成本。
 - 当前公开候选部署使用本地 PGlite 和文件存储。正式生产应切换到
   PostgreSQL、私有 S3 与独立解析服务，并配置持久备份和监控。
 - 生成任意复杂全栈后端、外部网络运行、视频和多人协作不在当前范围内。
