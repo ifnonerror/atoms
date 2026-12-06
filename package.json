@@ -1,0 +1,72 @@
+{
+  "name": "atoms-workbench",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env --import tsx --watch src/server.ts",
+    "worker": "node --env-file-if-exists=.env --import tsx src/worker.ts",
+    "build": "tsc --noEmit && vite build",
+    "start": "node --env-file-if-exists=.env --import tsx src/server.ts",
+    "test": "tsx --test tests/*.test.ts tests/*.test.tsx",
+    "format": "prettier --write src tests",
+    "storage:gc": "node --env-file-if-exists=.env --import tsx scripts/collect-orphans.ts",
+    "verify:postgres": "node --import tsx scripts/verify-postgres.ts",
+    "parser": "node --import tsx src/parser-server.ts",
+    "verify:parser-container": "node scripts/verify-parser-container.mjs",
+    "verify:postgres-restart": "node --import tsx scripts/verify-postgres-restart.ts",
+    "verify:s3": "node --import tsx scripts/verify-s3.ts",
+    "verify:live": "node --env-file-if-exists=.env --import tsx scripts/verify-live.ts",
+    "sandbox:build": "docker build -t forma-agent-sandbox:local -f Dockerfile.sandbox .",
+    "sandbox:smoke": "node --env-file-if-exists=.env --import tsx scripts/sandbox-smoke.ts",
+    "package:source": "node --import tsx scripts/package-source.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.71.0",
+    "@aws-sdk/client-s3": "^3.922.0",
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/dsh-sdk-client": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
+    "@electric-sql/pglite": "^0.6.1",
+    "@fastify/cookie": "^11.0.2",
+    "@fastify/multipart": "^9.0.3",
+    "@fastify/rate-limit": "^10.3.0",
+    "@fastify/static": "^11.0.0",
+    "@napi-rs/canvas": "^1.2.1",
+    "esbuild": "^0.25.12",
+    "fast-xml-parser": "^5.12.1",
+    "fastify": "^5.6.2",
+    "image-size": "^2.3.0",
+    "jszip": "^3.10.1",
+    "pdfjs-dist": "^6.5.438",
+    "pg": "^8.16.3",
+    "playwright-core": "^1.55.0",
+    "pptxgenjs": "4.0.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "sharp": "^0.35.6",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "@types/pg": "^8.15.6",
+    "@types/react": "^19.2.2",
+    "@types/react-dom": "^19.2.2",
+    "@vitejs/plugin-react": "^5.1.0",
+    "prettier": "^3.10.2",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3",
+    "vite": "^7.2.2"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "overrides": {
+    "pptxgenjs": {
+      "image-size": "^2.3.0"
+    },
+    "undici": "8.12.2",
+    "fflate": "0.8.3",
+    "@modelcontextprotocol/client": "2.3.0"
+  }
+}
