@@ -186,9 +186,7 @@ export const dshWorkflow: WorkflowStrategy = {
         field: target.field,
         slideIndex:
           c.base?.kind === "slides"
-            ? c.base.slides.findIndex(
-                (slide) => slide.id === target.slideId,
-              )
+            ? c.base.slides.findIndex((slide) => slide.id === target.slideId)
             : -1,
       }))
       .filter((target) => target.slideIndex >= 0);
@@ -557,7 +555,7 @@ export const dshWorkflow: WorkflowStrategy = {
               }).slice(0, 16000),
             );
           throw Error(
-            `DSH 未完成产物提交；已有版本保留${result.finalResponse ? `。诊断：${result.finalResponse.slice(0, 1000)}` : ""}${toolErrors.length ? `。最近工具错误：${toolErrors.join("；")}` : ""}`,
+            `DSH 未完成产物提交；已有版本保留${result.finalResponse ? `。诊断：${result.finalResponse.slice(0, 1000)}` : ""}${gateway.lastError ? `。模型服务诊断：${gateway.lastError}` : ""}${toolErrors.length ? `。最近工具错误：${toolErrors.join("；")}` : ""}`,
           );
         }
         if (webWorkspace) {
@@ -830,7 +828,9 @@ export const dshWorkflow: WorkflowStrategy = {
         try {
           candidate = JSON.parse(await readFile(output, "utf8"));
         } catch {
-          throw Error("DSH 未通过工具提交有效产物；已有版本保留");
+          throw Error(
+            `DSH 未通过工具提交有效产物；已有版本保留${gateway.lastError ? `。模型服务诊断：${gateway.lastError}` : ""}`,
+          );
         }
         if (candidate.artifact?.kind === "slides" && prepared.imageAliases)
           candidate.artifact = {

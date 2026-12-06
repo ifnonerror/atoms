@@ -32,6 +32,7 @@ export async function startDshGateway(options: {
   const token = randomBytes(32).toString("hex");
   let calls = 0,
     failed = false,
+    lastError: string | null = null,
     queue = Promise.resolve();
   const acquire = () => {
     let release!: () => void;
@@ -157,7 +158,11 @@ export async function startDshGateway(options: {
         redirect: "error",
       });
       if (!upstream.ok)
-        throw Error(`模型服务返回 HTTP ${upstream.status}；未自动重试`);
+        throw Error(
+          upstream.status === 429
+            ? "模型服务额度不足或请求过于频繁（HTTP 429）；请检查供应商免费额度后重试"
+            : `模型服务返回 HTTP ${upstream.status}；未自动重试`,
+        );
       if (!upstream.body) throw Error("模型响应为空");
       res.writeHead(200, { "content-type": "text/event-stream" });
       if (openAI || arkResponses) {
@@ -188,7 +193,11 @@ export async function startDshGateway(options: {
       // outcome and must not poison an explicit structured recovery call.
       const clientDisconnected =
         error instanceof Error && error.message === "DSH client disconnected";
-      if (!clientDisconnected) failed = true;
+      if (!clientDisconnected) {
+        failed = true;
+        lastError =
+          error instanceof Error ? error.message : "Agent gateway failed";
+      }
       if (!res.headersSent) {
         res.writeHead(502, { "content-type": "application/json" });
         res.end(
@@ -220,6 +229,9 @@ export async function startDshGateway(options: {
     token,
     get calls() {
       return calls;
+    },
+    get lastError() {
+      return lastError;
     },
     async close() {
       server.closeAllConnections();

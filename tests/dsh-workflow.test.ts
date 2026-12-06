@@ -163,7 +163,7 @@ test(
         }
         calls++;
         if (mode === "upstream_error") {
-          res.writeHead(503);
+          res.writeHead(429);
           res.end("failure");
           return;
         }
@@ -221,7 +221,11 @@ test(
             run: r,
             transition: async () => {},
           }),
-          mode === "max_tokens" ? /截断|输出容量/ : /DSH/,
+          mode === "max_tokens"
+            ? /截断|输出容量/
+            : mode === "upstream_error"
+              ? /429|额度|频繁/
+              : /DSH/,
         );
         assert.equal(calls, 1);
         assert.deepEqual(

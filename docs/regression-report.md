@@ -1,0 +1,55 @@
+# Public candidate regression
+
+Date: 2026-12-06
+
+## Scope
+
+- Public workbench and preview HTTPS origins
+- Existing saved web application interaction, reload persistence and source access
+- Desktop and 390px mobile layouts
+- Anonymous visitor isolation
+- Provider quota failure and recovery UI
+- Deep Research public search/fetch
+- Full deterministic and host-side regression suite
+
+## Results
+
+| Gate                                               | Result                                    |
+| -------------------------------------------------- | ----------------------------------------- |
+| `npm test`                                         | 168 passed, 0 failed, 0 skipped           |
+| `npm run build`                                    | passed                                    |
+| Public health/workbench/preview, 5 rounds          | 15/15 HTTP 200                            |
+| Existing-project browser regression, 3 rounds      | 3/3 passed                                |
+| Generated button interaction                       | changed visibly                           |
+| Reload persistence                                 | restored prior click count                |
+| Source text endpoint                               | returned editable `app.js`                |
+| Source ZIP endpoint                                | HTTP 200, 10,130 bytes in the sampled run |
+| Code/checks views                                  | both opened without browser errors        |
+| Desktop horizontal overflow                        | 0 px                                      |
+| 390px horizontal overflow                          | 0 px                                      |
+| Fresh visitor project count                        | 0                                         |
+| Foreign project detail                             | rejected                                  |
+| Deep Research query `DeepSeek API documentation`   | complete; 8 evidence items                |
+| Provider failure UI                                | HTTP 429 shown, stale busy state absent   |
+| Browser console errors in completed web-app checks | none                                      |
+
+## Defects found and fixed
+
+1. Provider `HTTP 429` was reduced to a generic “DSH did not submit an
+   artifact” message. The loopback broker now retains and exposes a sanitized
+   provider diagnostic, and the workflow stores it with the failed run.
+2. A terminal failed run could briefly leave the project UI showing
+   “任务进行中” and leave the composer disabled. Active state now prefers the
+   latest run status and refreshes immediately on terminal SSE events.
+3. A failed project with no saved version displayed “✓ 项目已保存”. The header
+   now distinguishes running, saved, failed and never-generated states.
+4. The public browser harness called the source endpoint without its required
+   `path` query. The harness now tests both source text and full ZIP download.
+
+## Current external limitation
+
+The supplied Volcengine Ark free quota now returns `HTTP 429`. New real model
+generations cannot be re-run until the quota resets or another authorized key
+is supplied. The failure path is verified and no longer misleading. All
+non-model browser, persistence, source, mobile, research, PPTX and export paths
+remain covered by the passing suite.

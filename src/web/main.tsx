@@ -6,6 +6,7 @@ import { nextResultTab, type ResultTab } from "./result-tabs.js";
 import { RecentProjects } from "./recent-projects.js";
 import { mergeExportJob, type ExportJob } from "./export-state.js";
 import { retryDraft } from "./retry-draft.js";
+import { activeRunId, projectSaveLabel } from "./run-state.js";
 import type { ThemeIdValue } from "../themes.js";
 import { ThemePicker } from "./theme-picker.js";
 import { WebPreview } from "./web-preview.js";
@@ -135,12 +136,21 @@ function App() {
     setEvents([]);
     const rid = current?.run?.id;
     if (!rid || !["queued", "running"].includes(current.run.status)) return;
+    const pid = current.id;
     const es = new EventSource("/api/runs/" + rid + "/events");
     es.onmessage = (e) => {
       const item = JSON.parse(e.data);
       setEvents((prev) =>
         prev.some((x) => x.seq === item.seq) ? prev : [...prev, item],
       );
+      if (
+        ["succeeded", "failed", "interrupted", "conflicted"].includes(
+          String(item.type),
+        )
+      ) {
+        es.close();
+        void refresh(pid).catch((failure) => setError(failure.message));
+      }
     };
     return () => es.close();
   }, [current?.run?.id]);
@@ -408,7 +418,7 @@ function App() {
     setTab(next);
     return true;
   };
-  const running = current?.active_run;
+  const running = activeRunId(current);
   const attachments = current?.attachments || [];
   const unready = selected.some(
     (s) => attachments.find((a: any) => a.id === s)?.status !== "ready",
@@ -522,7 +532,7 @@ function App() {
             </span>
             {current && (
               <span className="save-status">
-                {running ? "任务进行中" : "✓ 项目已保存"}
+                {projectSaveLabel(current, running)}
               </span>
             )}
             {ready && (
@@ -737,7 +747,7 @@ function App() {
                       <>
                         <p>{current.run.error}</p>
                         <button
-                          disabled={busy || running}
+                          disabled={busy || !!running}
                           onClick={() => {
                             if (current.run.input?.commentIds?.length) {
                               setError(
@@ -1271,7 +1281,7 @@ function Composer({
         <button
           className="send"
           aria-label="发送需求"
-          disabled={!prompt.trim() || busy || running || unready}
+          disabled={!prompt.trim() || busy || !!running || unready}
           onClick={() => void send()}
         >
           {busy ? "…" : "↑"}
