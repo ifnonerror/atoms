@@ -1,10 +1,10 @@
-# Forma — ROOT AI Native 全栈工程师笔试
+# Forma — ROOT AI Native 全栈工程师笔试（liuww）
 
-候选人：liuww（请以最终提交人姓名为准）
+候选人：liuww
 
 ## 在线体验
 
-- Demo：待公网 Funnel 开通后填入
+- Demo：https://revolution-firefox-medicaid-relocation.trycloudflare.com
 - 源代码：https://github.com/ifnonerror/atoms
 
 无需注册。首次访问会创建 30 天有效的匿名私有工作空间；清除 Cookie
@@ -69,7 +69,8 @@ Token。
 
 ## 当前范围与限制
 
-- 公网 Demo 依赖本机 Tailscale Funnel；机器离线时链接不可用。
+- 当前公网 Demo 使用 Cloudflare Quick Tunnel 连接本机服务；机器离线或
+  Tunnel 重启后地址可能变化。稳定域名需开通 Tailscale Funnel 后替换。
 - 火山模型仅使用面试提供的免费额度，额度耗尽后生成会暂停；应用侧当前
   使用显式不计费预算模式，不能把未计量记录理解为零成本。
 - 当前公开候选部署使用本地 PGlite 和文件存储。正式生产应切换到

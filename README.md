@@ -98,7 +98,12 @@ npx tsx scripts/export-fixture.ts
 
 Real-provider samples cover web creation/edit, source save/download, Docker command execution, game start/pause/refresh, direct 3-page PPTX generation, direct field edit and editable PPTX export/reopen. These bounded samples **do not establish arbitrary-app correctness or professional output quality**. Details are recorded in [Agent sandbox architecture](docs/agent-sandbox-architecture.md), [verification](docs/verification.md) and [billable acceptance](docs/live-acceptance.md).
 
-## Production deployment — not performed
+## Public candidate deployment
+
+The interview candidate is currently exposed through a Cloudflare Quick Tunnel
+to one local supervisor process. The fixed HTTPS domain is pending Tailscale
+Funnel enablement. This proves public access but is not a substitute for the
+following production topology.
 
 1. Provision PostgreSQL/private S3 and secrets. Configure the isolated parser through `compose.yaml`; never expose it publicly or give it model/storage credentials.
 2. Build with the actual `VITE_PREVIEW_ORIGIN` HTTPS origin. Set distinct HTTPS `APP_ORIGIN`/`PREVIEW_ORIGIN` and review cookie/domain isolation.
