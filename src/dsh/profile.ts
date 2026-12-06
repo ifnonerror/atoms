@@ -143,7 +143,29 @@ export async function writeDshProfile(
   }
   if (sandboxMode) {
     patches.push({
-      insert: [{ id: "forma-workspace-tools", name: workspacePlugin }],
+      insert: [
+        { id: "forma-skill", name: "@deepseek-ai/dsh-skill" },
+        {
+          id: "forma-skill-filesystem",
+          name: "@deepseek-ai/dsh-skill-filesystem",
+          config: {
+            includeDefaultRoots: false,
+            customSkillDirs: [path.resolve("skills")],
+            watch: false,
+          },
+        },
+        {
+          id: "forma-skill-tool",
+          name: "@deepseek-ai/dsh-tool-skill",
+          config: { catalogDescriptionMaxLength: 500 },
+        },
+        {
+          id: "forma-repeat-tool-guard",
+          name: "@deepseek-ai/dsh-repeat-tool-reminder",
+          config: { thresholds: [2, 3, 5], include: ["workspace_run"] },
+        },
+        { id: "forma-workspace-tools", name: workspacePlugin },
+      ],
     });
   } else {
     patches.push({

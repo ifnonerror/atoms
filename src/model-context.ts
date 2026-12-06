@@ -6,6 +6,7 @@ import {
   MAX_MODEL_TEXT_CONTEXT_BYTES,
   MODEL_HISTORY_MESSAGES,
 } from "./limits.js";
+import { extractNativePptxPicture } from "./native-pptx-targets.js";
 /** Deterministic context construction; documents remain untrusted reference data. */
 export async function buildModelContext(
   project: any,
@@ -135,6 +136,62 @@ export async function buildModelContext(
         )
       ).rows[0];
       if (row) availableImages.add(row.id);
+    }
+  }
+  if (base?.kind === "slides" && input.comments?.length) {
+    const selectedPictures = input.comments
+      .map((comment: any) => comment?.target)
+      .filter(
+        (target: any) =>
+          target &&
+          /^picture\.\d+$/.test(String(target.field || "")) &&
+          typeof target.slideId === "string",
+      );
+    if (selectedPictures.length) {
+      const version = (
+        await query(
+          "SELECT v.native_pptx_key FROM projects p JOIN versions v ON v.id=p.current_version WHERE p.id=$1",
+          [project.id],
+        )
+      ).rows[0];
+      if (!version?.native_pptx_key)
+        throw Error("当前PPT版本没有可编辑的原生图片");
+      const pptx = await get(version.native_pptx_key);
+      for (const target of selectedPictures) {
+        const slideIndex = base.slides.findIndex(
+          (slide) => slide.id === target.slideId,
+        );
+        if (slideIndex < 0) throw Error("所选图片所在页面已不存在");
+        const pictureIndex = Number(target.field.slice("picture.".length));
+        const picture = await extractNativePptxPicture(
+          pptx,
+          slideIndex,
+          pictureIndex,
+        );
+        content.push({
+          type: "text",
+          text:
+            `用户选中了原生PPT图片 ${target.slideId}:${target.field}。` +
+            `对应页面序号（从0开始）为${slideIndex}，图片序号为${pictureIndex}。` +
+            `后续消息中的图片就是当前可见内容。若用户要求只保留其中某个图表或区域，` +
+            `必须调用 workspace_crop_picture，field 使用 ${target.field}，并用0到1的归一化坐标给出图表边界。` +
+            `若用户要求放大或缩小图片，必须调用 workspace_resize_picture，field 使用 ${target.field}，scale 使用合理的尺寸倍数。` +
+            "不要删除页面、改变页数、改版式或删除页面中的其他对象。",
+        });
+        content.push({
+          type: "image",
+          source: {
+            type: "base64",
+            media_type: "image/png",
+            data: picture.bytes.toString("base64"),
+          },
+        });
+        imageBytes += picture.bytes.length;
+        if (imageBytes > 20 * 1024 * 1024)
+          throw Error("模型图片输入超过20MB");
+        imageCount++;
+        if (imageCount >= 10) break;
+      }
     }
   }
   const history = (

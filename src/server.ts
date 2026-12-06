@@ -3,6 +3,10 @@ import { registerWebEditing } from "./web-editing.js";
 import { runDto, eventDto, versionDto } from "./public-dto.js";
 import { PPTX_EXPORTER } from "./export-config.js";
 import { ThemeId } from "./themes.js";
+import { SlideSelection } from "./slide-target.js";
+import { inspectNativePptxGeometry } from "./native-pptx-targets.js";
+import { createNativeBackgroundPreviews } from "./dsh/native-pptx.js";
+import { latestResearchReport } from "./research-store.js";
 import { getArtifactHandler } from "./handlers.js";
 import { InputError } from "./config.js";
 import { randomBytes } from "node:crypto";
@@ -79,6 +83,45 @@ app.setErrorHandler((e: any, req, reply) => {
     .send({ error: "服务暂时不可用，请稍后重试", requestId: req.id });
 });
 const owner = (r: any) => r.visitor as string;
+const backgroundTasks = new Map<string, Promise<string[]>>();
+async function ensureNativeBackgroundKeys(version: any): Promise<string[]> {
+  if (!version?.native_pptx_key) return [];
+  if (Array.isArray(version.native_background_keys))
+    return version.native_background_keys;
+  const existing = backgroundTasks.get(version.id);
+  if (existing) return existing;
+  const task = (async () => {
+    try {
+      const previews = await createNativeBackgroundPreviews(
+        await get(version.native_pptx_key),
+        process.env.DATA_DIR || ".data",
+      );
+      const keys = previews.map(
+        (_, index) =>
+          `native-backgrounds/${version.project_id}/${version.id}/${index}.png`,
+      );
+      await Promise.all(
+        previews.map((bytes, index) => put(keys[index], bytes, "image/png")),
+      );
+      await query("UPDATE versions SET native_background_keys=$2 WHERE id=$1", [
+        version.id,
+        JSON.stringify(keys),
+      ]);
+      version.native_background_keys = keys;
+      return keys;
+    } catch (error) {
+      app.log.error(
+        { err: error },
+        "Native background preview generation failed",
+      );
+      return [];
+    } finally {
+      backgroundTasks.delete(version.id);
+    }
+  })();
+  backgroundTasks.set(version.id, task);
+  return task;
+}
 async function project(r: any, pid: string) {
   const p = (
     await query("SELECT * FROM projects WHERE id=$1 AND owner_id=$2", [
@@ -183,6 +226,12 @@ app.get("/api/projects/:id", async (req) => {
       [p.id],
     )
   ).rows;
+  const imageAssets = (
+    await query(
+      "SELECT id,name,mime,size,status FROM attachments WHERE project_id=$1 AND status='ready' AND mime LIKE 'image/%' ORDER BY created_at",
+      [p.id],
+    )
+  ).rows;
   const run =
     (
       await query(
@@ -203,19 +252,27 @@ app.get("/api/projects/:id", async (req) => {
         JSON.parse((await get(version.object_key)).toString()),
       )
     : null;
-  if (artifact && version?.native_pptx_key)
+  if (artifact && version?.native_pptx_key) {
     (artifact as any).nativePreviewUrls = (
       version.native_preview_keys || []
     ).map(
       (_: unknown, index: number) =>
         `/api/versions/${version.id}/previews/${index}`,
     );
+    const backgroundKeys = await ensureNativeBackgroundKeys(version);
+    (artifact as any).nativeBackgroundUrls = backgroundKeys.map(
+      (_: unknown, index: number) =>
+        `/api/versions/${version.id}/backgrounds/${index}`,
+    );
+  }
   if (artifact && version?.sandbox_bundle_key && version.preview_token) {
     const previewOrigin =
       process.env.PREVIEW_ORIGIN ||
       `http://localhost:${process.env.PREVIEW_PORT || 4312}`;
     (artifact as any).sandboxPreviewUrl =
-      `${previewOrigin}/sandbox/${version.preview_token}/${String(version.sandbox_entry || "index.html")
+      `${previewOrigin}/sandbox/${version.preview_token}/${String(
+        version.sandbox_entry || "index.html",
+      )
         .split("/")
         .map(encodeURIComponent)
         .join("/")}`;
@@ -235,8 +292,10 @@ app.get("/api/projects/:id", async (req) => {
       )
     ).rows,
     attachments,
+    imageAssets,
     versions,
     run,
+    research: await latestResearchReport(p.id),
     artifact,
     checks: version?.checks || [],
     exportJob:
@@ -391,7 +450,15 @@ app.post(
         idempotencyKey: z.string().uuid(),
         retryOf: z.string().uuid().optional(),
         commentIds: z.array(z.string().uuid()).min(1).max(20).optional(),
+        slideTargets: z.array(SlideSelection).max(20).optional(),
         themeId: ThemeId.optional(),
+        mode: z.enum(["create", "deep_research"]).optional(),
+        research: z
+          .object({
+            enabled: z.boolean(),
+            maxSources: z.number().int().min(1).max(10).optional(),
+          })
+          .optional(),
       })
       .parse(req.body);
     return runDto(await createRun((req.params as any).id, owner(req), b));
@@ -511,21 +578,29 @@ app.get("/api/versions/:id", async (req) => {
   ).rows[0];
   if (!v) throw new InputError("版本不存在或无权访问");
   const artifact = JSON.parse((await get(v.object_key)).toString());
-  if (v.native_pptx_key)
+  if (v.native_pptx_key) {
     artifact.nativePreviewUrls = (v.native_preview_keys || []).map(
       (_: unknown, index: number) => `/api/versions/${v.id}/previews/${index}`,
     );
+    artifact.nativeBackgroundUrls = (await ensureNativeBackgroundKeys(v)).map(
+      (_: unknown, index: number) =>
+        `/api/versions/${v.id}/backgrounds/${index}`,
+    );
+  }
   if (v.sandbox_bundle_key && v.preview_token) {
     const previewOrigin =
       process.env.PREVIEW_ORIGIN ||
       `http://localhost:${process.env.PREVIEW_PORT || 4312}`;
-    artifact.sandboxPreviewUrl = `${previewOrigin}/sandbox/${v.preview_token}/${String(v.sandbox_entry || "index.html")
+    artifact.sandboxPreviewUrl = `${previewOrigin}/sandbox/${v.preview_token}/${String(
+      v.sandbox_entry || "index.html",
+    )
       .split("/")
       .map(encodeURIComponent)
       .join("/")}`;
     artifact.sandboxFiles = v.sandbox_files || [];
     artifact.qaImageUrls = (v.sandbox_qa_keys || []).map(
-      (_: unknown, index: number) => `/api/versions/${v.id}/sandbox-qa/${index}`,
+      (_: unknown, index: number) =>
+        `/api/versions/${v.id}/sandbox-qa/${index}`,
     );
   }
   return {
@@ -549,6 +624,41 @@ app.get("/api/versions/:id/previews/:index", async (req, reply) => {
     .max(v.native_preview_keys.length - 1)
     .parse((req.params as any).index);
   return reply.type("image/png").send(await get(v.native_preview_keys[index]));
+});
+app.get("/api/versions/:id/backgrounds/:index", async (req, reply) => {
+  let v = (
+    await query(
+      "SELECT v.* FROM versions v JOIN projects p ON p.id=v.project_id WHERE v.id=$1 AND p.owner_id=$2",
+      [(req.params as any).id, owner(req)],
+    )
+  ).rows[0];
+  if (!v?.native_pptx_key) throw new InputError("原生文字背景预览不存在", 404);
+  const keys = await ensureNativeBackgroundKeys(v);
+  if (!keys.length) throw new InputError("原生文字背景预览不存在", 404);
+  const index = z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(keys.length - 1)
+    .parse((req.params as any).index);
+  return reply.type("image/png").send(await get(keys[index]));
+});
+app.get("/api/versions/:id/native-targets", async (req) => {
+  const v = (
+    await query(
+      "SELECT v.id,v.object_key,v.native_pptx_key FROM versions v JOIN projects p ON p.id=v.project_id WHERE v.id=$1 AND p.owner_id=$2",
+      [(req.params as any).id, owner(req)],
+    )
+  ).rows[0];
+  if (!v?.native_pptx_key)
+    throw new InputError("当前版本没有原生PPTX文本框", 404);
+  const artifact = JSON.parse((await get(v.object_key)).toString());
+  if (artifact?.kind !== "slides" || !Array.isArray(artifact.slides))
+    throw new InputError("当前版本不是演示文稿");
+  return inspectNativePptxGeometry(
+    await get(v.native_pptx_key),
+    artifact.slides.map((slide: any) => String(slide.id)),
+  );
 });
 app.get("/api/versions/:id/sandbox-qa/:index", async (req, reply) => {
   const v = (

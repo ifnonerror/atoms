@@ -57,12 +57,17 @@ test("source archive contains only reviewed bytes and verifiable hashes; secret 
   const root = await mkdtemp(path.join(os.tmpdir(), "forma-source-handoff-"));
   try {
     await mkdir(path.join(root, "src"));
+    await mkdir(path.join(root, "skills", "forma-presentation"), {
+      recursive: true,
+    });
     await mkdir(path.join(root, "research-evidence"));
     for (const [file, content] of Object.entries({
       "README.md": "public implementation",
       "package.json": "{}",
       "package-lock.json": "{}",
       "Dockerfile.sandbox": "FROM scratch",
+      "skills/forma-presentation/SKILL.md":
+        "---\nname: forma-presentation\ndescription: fixture\n---\n",
       ".env.example": "MODEL_API_KEY=",
       "src/server.ts": "export {};",
       ".env": "PRIVATE_TOKEN=must-not-ship",
@@ -84,7 +89,7 @@ test("source archive contains only reviewed bytes and verifiable hashes; secret 
         file.sha256,
       );
     }
-    assert.equal(manifest.files.length, 6);
+    assert.equal(manifest.files.length, 7);
     assert.ok(manifest.excludedCount >= 2);
     assert.equal(manifest.excluded, undefined);
     assert.ok(!JSON.stringify(manifest).includes("plan.md"));

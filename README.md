@@ -5,7 +5,8 @@
 ## What it builds
 
 - Browser-side applications, tools and games: Agent-created source files, optional explicit npm dependencies/build, source editing, downloadable ZIP, isolated preview and project-bound JSON persistence.
-- Direct native presentations: Agent-generated/edited PPTX, thumbnails, playback, field edits, page/content comments and version-pinned **editable PPTX** export.
+- Direct native presentations: Agent-generated/edited PPTX, thumbnails, playback, inline text edits, selected-content AI revisions and version-pinned **editable PPTX** export.
+- Host-controlled Deep Research: bounded public search, safe page fetching, evidence excerpts, persisted source records and `[S#]` context for web or slide generation. See [deep research](docs/deep-research.md).
 - Shared private anonymous projects, conversations, selected attachment context, durable jobs, immutable versions, history/restore, failure feedback and explicit retry.
 - PNG/JPEG/WebP, TXT/MD, PDF, DOCX and PPTX attachment input, subject to the extraction limits below.
 
@@ -48,7 +49,7 @@ Browser app -> separate-origin opaque iframe -> bounded MessageChannel
    -> authenticated API bound to host-selected project -> project_data
 ```
 
-The worker executes official `@deepseek-ai/dsh-sdk-client@0.2.2-rc.5` (`sdk-minimal` subprocess). DSH owns model/tool iteration; Forma supplies filesystem, controlled dependency/build and submission tools, then retains tenancy, persistence, acceptance and delivery. The former JSON `submit_artifact` plugin remains for legacy compatibility/tests, not as the normal web/PPT delivery path. See [Agent sandbox architecture](docs/agent-sandbox-architecture.md), [Harness boundaries](docs/deepseek-harness.md) and [architecture acceptance matrix](docs/architecture-acceptance.md).
+The worker executes official `@deepseek-ai/dsh-sdk-client@0.2.2-rc.5` (`sdk-minimal` subprocess). DSH owns model/tool iteration; Forma supplies filesystem, controlled dependency/build and submission tools, a `forma-presentation` DSH Skill based on presentation quality guidance, and a repeat-call reminder. The former JSON `submit_artifact` plugin remains for legacy compatibility/tests, not as the normal web/PPT delivery path. See [Agent sandbox architecture](docs/agent-sandbox-architecture.md), [Harness boundaries](docs/deepseek-harness.md) and [architecture acceptance matrix](docs/architecture-acceptance.md).
 
 Slides use a real PPTX workspace. Forma copies templates, current versions, PDF-rendered source images and uploaded assets into the task directory; DSH modifies `final.pptx` directly with `python-pptx`. The host validates OOXML geometry/text capacity, renders page PNGs through PowerPoint or LibreOffice, stores the PPTX plus previews, and rejects comment tasks that change unrelated fields or fail to change the addressed field. See [native PPTX workflow](docs/native-pptx-workflow.md).
 
@@ -79,11 +80,13 @@ Limits include10MB/file,10 selected/request,20MB/request,30/project; bounded par
 ```powershell
 npm run build
 npm test
+# Real search/fetch without a model call:
+npm run verify:research -- "OpenAI official website documentation"
 # Explicitly non-AI fixture export:
 npx tsx scripts/export-fixture.ts
 ```
 
-**133 tests pass, zero failed/skipped** on the current Windows source, including real headless Chromium checks for form persistence/reload, inert-control rejection, visible storage failure, DSH correction/cancellation, ownership, fencing, uploads and editable exports. Fixture tests are not called real AI evidence.
+**161 tests pass, zero failed/skipped** on the current Windows source, including real headless Chromium checks for form persistence/reload, playable-game controls, disabled-control selection, visible storage failure, DSH correction/cancellation, DSH turn-stopping completion guards, general structured web recovery, binary read recovery, source-image evidence, Deep Research persistence/UI/SSRF handling, ownership, fencing, uploads and editable exports. Fixture tests are not called real AI evidence.
 
 Real-provider samples cover web creation/edit, source save/download, Docker command execution, game start/pause/refresh, direct 3-page PPTX generation, direct field edit and editable PPTX export/reopen. These bounded samples **do not establish arbitrary-app correctness or professional output quality**. Details are recorded in [Agent sandbox architecture](docs/agent-sandbox-architecture.md), [verification](docs/verification.md) and [billable acceptance](docs/live-acceptance.md).
 
@@ -103,9 +106,8 @@ Real-provider samples cover web creation/edit, source save/download, Docker comm
 
 **Still missing:** authorized production infrastructure and HTTPS topology, independent public visitor acceptance, representative professional-quality output, public app URL and published source revision. Local browser links and a source ZIP are not substitutes for these deliverables.
 
+## Slide editing
 
-## Slide editing & content comments
+The slides preview follows the same interaction model as a coding workspace. Use **直接编辑** to change visible text in place and save an immutable version without a model call. Use **选择给 AI** to attach the exact page and field to the left-hand conversation, then describe the change in one message. The host rejects unrelated model changes and no-op targeted revisions.
 
-Open **编辑与评论** in the slides preview. Edit structured content directly and save an immutable version without a model call, or save field-bound comments and select them for a real official DSH revision. The host rejects unrelated model changes and no-op comment revisions. Comments are persisted and manually resolved; historical comments cannot silently apply to a new version.
-
-This is not a freeform PowerPoint canvas, and workspace comments are not native PPTX comments. See [feature acceptance and limits](docs/slide-editing-verification.md) and [resource-limit audit](docs/resource-limits-audit.md).
+The canvas supports text-level editing rather than arbitrary drag, resize or font-panel editing. Legacy comment records remain readable for compatibility, but the normal workbench no longer requires creating and selecting comments. See [feature acceptance and limits](docs/slide-editing-verification.md) and [resource-limit audit](docs/resource-limits-audit.md).

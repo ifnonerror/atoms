@@ -26,7 +26,7 @@ const rootFiles = new Set([
   "tsconfig.json",
   "vite.config.ts",
 ]);
-const sourceDirs = new Set(["src", "tests", "scripts", "docs"]);
+const sourceDirs = new Set(["src", "tests", "scripts", "docs", "skills"]);
 const nestedExtensions = new Set([
   ".ts",
   ".tsx",
@@ -153,6 +153,7 @@ export async function packageSource(root = process.cwd()) {
     "package.json",
     "package-lock.json",
     "src/server.ts",
+    "skills/forma-presentation/SKILL.md",
     "Dockerfile.sandbox",
     ".env.example",
   ]) {

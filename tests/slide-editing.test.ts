@@ -247,6 +247,94 @@ test("comment scope rejects unrelated edits and invalid targets; direct field ed
     targetValue(base, { slideId: "s2", field: "table.rows.0.1" }),
     "42",
   );
+  const pictureTarget = { slideId: "s1", field: "picture.0" };
+  const pictureNormalised = structuredClone(base);
+  pictureNormalised.theme.accent = "#000000";
+  pictureNormalised.slides[0].layout = "image";
+  assert.doesNotThrow(() =>
+    assertCommentScope(base, pictureNormalised, [pictureTarget], true),
+  );
+  pictureNormalised.slides[0].title = "图片批注不应改标题";
+  assert.throws(
+    () => assertCommentScope(base, pictureNormalised, [pictureTarget]),
+    /图片批注范围外/,
+  );
+});
+
+test("selected slide context can drive a scoped AI edit without saving a comment first", async () => {
+  const cookie = await session(),
+    { pid } = await fixture(cookie),
+    owner = (
+      await query("SELECT owner_id FROM projects WHERE id=$1", [pid])
+    ).rows[0].owner_id;
+  const body = {
+    prompt: "把标题改得更有信息量",
+    attachments: [],
+    baseRevision: 1,
+    idempotencyKey: id(),
+    slideTargets: [
+      {
+        target: { slideId: "s1", field: "title" },
+        quote: "原始标题",
+      },
+    ],
+  };
+  const run = await createRun(pid, owner, body);
+  assert.deepEqual(run.input.slideTargets, body.slideTargets);
+  assert.deepEqual(
+    (
+      await query(
+        "SELECT context FROM messages WHERE run_id=$1 AND role='user'",
+        [run.id],
+      )
+    ).rows[0].context,
+    { slideTargets: body.slideTargets },
+  );
+  assert.deepEqual(run.input.comments, [
+    {
+      target: { slideId: "s1", field: "title" },
+      quote: "原始标题",
+      content: "按本次对话中的要求修改所选内容",
+    },
+  ]);
+  const { getArtifactHandler } = await import("../src/handlers.js");
+  const prepared = await getArtifactHandler("slides").prepare(
+    { id: pid, kind: "slides" },
+    run.input,
+    base,
+    new AbortController().signal,
+  );
+  assert.deepEqual(prepared.commentTargets, [
+    { slideId: "s1", field: "title" },
+  ]);
+  const messages = JSON.stringify(prepared.messages);
+  assert.match(messages, /把标题改得更有信息量/);
+  assert.match(messages, /原始标题/);
+  await query("UPDATE projects SET active_run=NULL WHERE id=$1", [pid]);
+  await assert.rejects(
+    createRun(pid, owner, {
+      ...body,
+      idempotencyKey: id(),
+      slideTargets: [
+        body.slideTargets[0],
+        body.slideTargets[0],
+      ],
+    }),
+    /不能重复选择/,
+  );
+  await assert.rejects(
+    createRun(pid, owner, {
+      ...body,
+      idempotencyKey: id(),
+      slideTargets: [
+        {
+          target: { slideId: "s1", field: "title" },
+          quote: "已经不存在的原文",
+        },
+      ],
+    }),
+    /原文已变化/,
+  );
 });
 
 test("stale comments cannot attach to a different current version and empty edits do not create versions", async () => {
@@ -309,9 +397,15 @@ test("editor renders labeled controls and scope guards reject page/order/theme c
       onDirty: () => {},
     }),
   );
-  assert.ok(html.includes("编辑与评论"));
+  assert.ok(html.includes("AI 批注：先点选要修改的 PPT 文本框或图片"));
+  assert.ok(!html.includes("T 直接编辑"));
+  assert.ok(!html.includes("直接编辑：单击幻灯片中的文字"));
+  assert.ok(!html.includes("更多工具"));
+  assert.ok(!html.includes("内容评论"));
+  assert.ok(!html.includes("保存评论"));
   assert.equal(fieldLabel("table.rows.0.1"), "表格第 1 行第 2 列");
   assert.equal(fieldLabel("body.1"), "正文第 2 项");
+  assert.equal(fieldLabel("picture.0"), "第 1 张图片");
   for (const mutate of [
     (d: typeof base) => {
       d.theme.accent = "#000000";

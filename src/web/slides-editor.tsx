@@ -2,17 +2,20 @@ import React, { useEffect, useRef, useState } from "react";
 import { MAX_SLIDE_COUNT } from "../limits.js";
 import { Deck, type DeckData } from "../schema.js";
 import { checkDeckLayout } from "../layout.js";
-import { targetValue, type SlideTargetData } from "../slide-target.js";
+import type {
+  NativePptxGeometryData,
+  NativeTargetData,
+  SlideTargetData,
+} from "../slide-target.js";
 import { requestApi as api } from "./api.js";
 import { SlidesPreview } from "./slides-preview.js";
 
-type Comment = {
-  id: string;
-  version_id: string;
+export type SlideSelectionContext = {
   target: SlideTargetData;
   quote: string;
-  content: string;
-  resolved: boolean;
+  page: number;
+  label: string;
+  slideTitle: string;
 };
 export function fieldLabel(field: string) {
   if (field === "title") return "页面标题";
@@ -20,6 +23,8 @@ export function fieldLabel(field: string) {
   if (field === "imageId") return "页面图片";
   if (field === "body") return "正文";
   if (field === "secondary") return "右栏正文";
+  const picture = /^picture\.(\d+)$/.exec(field);
+  if (picture) return `第 ${Number(picture[1]) + 1} 张图片`;
   const item = /^(body|secondary)\.(\d+)$/.exec(field);
   if (item)
     return `${item[1] === "body" ? "正文" : "右栏正文"}第 ${Number(item[2]) + 1} 项`;
@@ -57,6 +62,8 @@ export function SlidesEditor({
   blocked,
   onRefresh,
   onDirty,
+  onSelectionChange,
+  selection,
 }: {
   project: any;
   index: number;
@@ -64,10 +71,13 @@ export function SlidesEditor({
   blocked: boolean;
   onRefresh: () => Promise<unknown>;
   onDirty: (dirty: boolean) => void;
+  onSelectionChange?: (selection: SlideSelectionContext | null) => void;
+  selection?: SlideSelectionContext | null;
 }) {
   const base: DeckData = project.artifact;
   const nativePreview = Boolean(
-    (project.artifact as any)?.nativePreviewUrls?.length,
+    (project.artifact as any)?.nativePreviewUrls?.length ||
+    (project.artifact as any)?.nativeBackgroundUrls?.length,
   );
   const key = draftKey(project.id, project.current_version);
   const [draft, setDraft] = useState<DeckData>(() => {
@@ -78,26 +88,69 @@ export function SlidesEditor({
       return base;
     }
   });
-  const [panel, setPanel] = useState(
-      () => JSON.stringify(draft) !== JSON.stringify(base),
-    ),
-    [field, setField] = useState("title"),
-    [quote, setQuote] = useState("");
-  const [comment, setComment] = useState(""),
-    [pending, setPending] = useState(false),
+  const [field, setField] = useState("title");
+  const [quote, setQuote] = useState("");
+  const [pending, setPending] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
-  const [chosen, setChosen] = useState<string[]>([]);
+  const [nativeImages, setNativeImages] = useState<
+    { slideId: string; field: string; attachmentId: string }[]
+  >([]);
+  const [nativeGeometry, setNativeGeometry] =
+    useState<NativePptxGeometryData | null>(null);
+  const [geometryLoading, setGeometryLoading] = useState(nativePreview);
+  const [geometryError, setGeometryError] = useState("");
   const saveIdentity = useRef<{ signature: string; id: string } | null>(null);
-  const commentIdentity = useRef<{ signature: string; id: string } | null>(
-    null,
-  );
-  const runIdentity = useRef<{ signature: string; id: string } | null>(null);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(base);
+  const dirty =
+    JSON.stringify(draft) !== JSON.stringify(base) || nativeImages.length > 0;
   const safe = Math.min(index, draft.slides.length - 1);
   const slide = draft.slides[safe];
-  const comments: Comment[] = project.comments || [];
   const locked = blocked || pending;
+  useEffect(() => {
+    if (!nativePreview) {
+      setGeometryLoading(false);
+      setGeometryError("");
+      setNativeGeometry(null);
+      return;
+    }
+    let cancelled = false;
+    setGeometryLoading(true);
+    setGeometryError("");
+    void api(`/versions/${project.current_version}/native-targets`)
+      .then((value) => {
+        if (cancelled) return;
+        const geometry = value as NativePptxGeometryData;
+        if (
+          !Number.isFinite(geometry?.aspectRatio) ||
+          !Array.isArray(geometry?.slides) ||
+          geometry.slides.length !== draft.slides.length
+        )
+          throw Error("PPTX 文本框定位与当前版本不一致");
+        setNativeGeometry(geometry);
+      })
+      .catch((reason) => {
+        if (!cancelled)
+          setGeometryError(
+            `无法读取真实PPT文本框位置：${(reason as Error).message}`,
+          );
+      })
+      .finally(() => {
+        if (!cancelled) setGeometryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [project.current_version, nativePreview, draft.slides.length]);
+  const nativeTargets = nativeGeometry
+    ? Object.fromEntries(
+        nativeGeometry.slides.map((slideGeometry) => [
+          slideGeometry.slideId,
+          slideGeometry.targets,
+        ]),
+      )
+    : ({} as Record<string, NativeTargetData[]>);
+  const interactionReady =
+    !nativePreview || (!geometryLoading && !geometryError);
   useEffect(() => {
     onDirty(dirty);
     try {
@@ -122,6 +175,40 @@ export function SlidesEditor({
     setDraft(editField(draft, safe, name, value));
     setNotice("");
   };
+  const replaceNativeImage = (index: number, attachmentId: string) => {
+    const field = `picture.${index}`;
+    setNativeImages((current) => [
+      ...current.filter(
+        (item) => item.slideId !== slide.id || item.field !== field,
+      ),
+      ...(attachmentId
+        ? [{ slideId: slide.id, field, attachmentId }]
+        : []),
+    ]);
+    setNotice(
+      attachmentId
+        ? "已选择替换图片；保存后会生成新的原生PPTX版本，位置和尺寸保持不变。"
+        : "",
+    );
+    setError("");
+  };
+  const selectPage = (page: number) => {
+    onIndexChange(page);
+    setField("title");
+    setQuote("");
+    onSelectionChange?.(null);
+  };
+  const selectTarget = (name: string, selected: string) => {
+    setField(name);
+    setQuote(selected);
+    onSelectionChange?.({
+      target: { slideId: slide.id, field: name },
+      quote: selected,
+      page: safe,
+      label: fieldLabel(name),
+      slideTitle: slide.title,
+    });
+  };
   const perform = async (action: () => Promise<void>) => {
     setPending(true);
     setError("");
@@ -134,64 +221,29 @@ export function SlidesEditor({
       setPending(false);
     }
   };
-  const save = () =>
+  const saveDraft = (candidate: DeckData) =>
     perform(async () => {
-      Deck.parse(draft);
-      if (!nativePreview) checkDeckLayout(draft);
-      const signature = JSON.stringify(draft);
+      Deck.parse(candidate);
+      if (!nativePreview) checkDeckLayout(candidate);
+      const signature = JSON.stringify({
+        deck: candidate,
+        nativeImages,
+      });
       if (saveIdentity.current?.signature !== signature)
         saveIdentity.current = { signature, id: crypto.randomUUID() };
       await api(`/projects/${project.id}/slide-edits`, "POST", {
         baseRevision: project.revision,
         baseVersion: project.current_version,
         submissionId: saveIdentity.current.id,
-        deck: draft,
+        deck: candidate,
+        nativeImages,
       });
       localStorage.removeItem(key);
       onDirty(false);
       await onRefresh();
+      setNativeImages([]);
     });
-  const addComment = () =>
-    perform(async () => {
-      const target = { slideId: slide.id, field };
-      const original = targetValue(base, target);
-      const input = {
-        versionId: project.current_version,
-        target,
-        quote: (quote || original).slice(0, 4000),
-        content: comment.trim(),
-      };
-      const signature = JSON.stringify(input);
-      if (commentIdentity.current?.signature !== signature)
-        commentIdentity.current = { signature, id: crypto.randomUUID() };
-      await api(`/projects/${project.id}/slide-comments`, "POST", {
-        ...input,
-        id: commentIdentity.current.id,
-      });
-      setComment("");
-      setQuote("");
-      setNotice("评论已保存，可选择后交给 AI 修改。");
-      await onRefresh();
-    });
-  const applyComments = () =>
-    perform(async () => {
-      const input = {
-        prompt: "请按选中的内容评论定向修改演示文稿，未涉及内容保持不变。",
-        attachments: [],
-        baseRevision: project.revision,
-        commentIds: chosen,
-      };
-      const signature = JSON.stringify(input);
-      if (runIdentity.current?.signature !== signature)
-        runIdentity.current = { signature, id: crypto.randomUUID() };
-      await api(`/projects/${project.id}/runs`, "POST", {
-        ...input,
-        idempotencyKey: runIdentity.current.id,
-      });
-      setChosen([]);
-      setNotice("AI 修改任务已提交。完成后请检查新版本，再确认评论已解决。");
-      await onRefresh();
-    });
+  const save = () => saveDraft(draft);
   const pageAction = (action: string) => {
     const next = structuredClone(draft);
     if (action === "delete") {
@@ -234,12 +286,10 @@ export function SlidesEditor({
       layoutError = (e as Error).message;
     }
   }
+  const selectedPicture = /^picture\.(\d+)$/.exec(field);
   return (
     <div className="slide-editor">
       <div className="slide-editor-toolbar">
-        <button aria-expanded={panel} onClick={() => setPanel(!panel)}>
-          {panel ? "收起编辑与评论" : "编辑与评论"}
-        </button>
         <span role="status">
           {dirty ? "未保存草稿 · 仅暂存于此浏览器" : "当前版本已保存"}
         </span>
@@ -265,6 +315,19 @@ export function SlidesEditor({
           </>
         )}
       </div>
+      <p className="slide-workflow-hint">
+        AI 批注：先点选要修改的 PPT 文本框或图片，再在左侧输入修改要求。图片会打开替换或缩放工具，并保留原位置和页面结构。
+      </p>
+      {geometryLoading && (
+        <p role="status" className="slide-edit-notice">
+          正在读取原生 PPTX 文本框位置…
+        </p>
+      )}
+      {geometryError && (
+        <p role="alert" className="slide-edit-alert">
+          {geometryError}。为避免改错文本框，已暂停点选；请刷新后重试。
+        </p>
+      )}
       {layoutError && (
         <p role="alert" className="slide-edit-alert">
           {layoutError}。请缩短文字或拆成多页，再保存。
@@ -289,30 +352,26 @@ export function SlidesEditor({
         deck={draft}
         version={project.current_version}
         index={safe}
-        onIndexChange={(i) => {
-          onIndexChange(i);
-          setField("title");
-          setQuote("");
-        }}
-        onTarget={
-          panel
-            ? (name, selected) => {
-                setField(name);
-                setQuote(selected);
-              }
-            : undefined
+        onIndexChange={selectPage}
+        onTarget={selectTarget}
+        selectedField={
+          selection?.target.slideId === slide.id ? selection.target.field : ""
         }
+        interactionMode="annotate"
+        nativeTargets={nativeTargets}
+        aspectRatio={nativeGeometry?.aspectRatio}
+        interactionReady={interactionReady}
       />
-      {panel && (
-        <section className="slide-edit-panel" aria-label="幻灯片内容编辑与评论">
-          <h3>第 {safe + 1} 页 · 直接编辑</h3>
+      {false && (
+        <section className="slide-edit-panel" aria-label="幻灯片更多编辑工具">
+          <h3>第 {safe + 1} 页 · 表单微调</h3>
           <p>
-            点击幻灯片内容定位，或在下方编辑。手动修改不调用
+            适合表格、备注和精确字段调整。手动修改不调用
             AI；换行表示一个新要点。
           </p>
           {nativePreview && (
             <p>
-              当前是原生PPTX：文字和备注可直接修改；页面增删、排序和版式变更请提交给
+              当前是原生PPTX：文字和备注可在下方表单中修改；选中图片后可替换或缩放图片。页面增删、排序和版式变更请提交给
               AI 处理。
             </p>
           )}
@@ -361,7 +420,7 @@ export function SlidesEditor({
             )}
             {slide.table && (
               <div className="slide-table-fields">
-                {[slide.table.columns, ...slide.table.rows].map((row, r) =>
+                {[slide.table!.columns, ...slide.table!.rows].map((row, r) =>
                   row.map((cell, c) => {
                     const path = r
                       ? `table.rows.${r - 1}.${c}`
@@ -399,7 +458,7 @@ export function SlidesEditor({
                   onChange={(e) => change("imageId", e.target.value)}
                 >
                   <option value={slide.imageId}>当前图片</option>
-                  {project.attachments
+                  {(project.imageAssets || project.attachments)
                     .filter(
                       (a: any) =>
                         a.status === "ready" &&
@@ -412,6 +471,42 @@ export function SlidesEditor({
                       </option>
                     ))}
                 </select>
+              </label>
+            )}
+            {nativePreview && selectedPicture && (
+              <label>
+                替换当前选中的第 {Number(selectedPicture![1]) + 1} 张图片
+                <select
+                  value={
+                    nativeImages.find(
+                      (item) =>
+                        item.slideId === slide.id && item.field === field,
+                    )?.attachmentId || ""
+                  }
+                  name="slide-native-image"
+                  onChange={(event) =>
+                    replaceNativeImage(
+                      Number(selectedPicture![1]),
+                      event.target.value,
+                    )
+                  }
+                >
+                  <option value="">选择项目中的图片</option>
+                  {(project.imageAssets || project.attachments)
+                    .filter(
+                      (attachment: any) =>
+                        attachment.status === "ready" &&
+                        attachment.mime?.startsWith("image/"),
+                    )
+                    .map((attachment: any) => (
+                      <option key={attachment.id} value={attachment.id}>
+                        {attachment.name}
+                      </option>
+                    ))}
+                </select>
+                <span className="muted">
+                  只替换图片内容，保留它在PPT中的位置、尺寸和层级。
+                </span>
               </label>
             )}
             <label>
@@ -471,116 +566,6 @@ export function SlidesEditor({
               </button>
             </div>
           </fieldset>
-          <h3>内容评论</h3>
-          <p>
-            定位：第 {safe + 1} 页 · {fieldLabel(field)}。
-            {dirty
-              ? "请先保存或放弃草稿，再添加评论及调用 AI。"
-              : "选中文字后可引用片段；也可评论整个内容块。"}
-          </p>
-          {quote && <blockquote>{quote}</blockquote>}
-          <label>
-            修改意见
-            <textarea
-              value={comment}
-              maxLength={2000}
-              name="slide-comment"
-              autoComplete="off"
-              placeholder="例如：补充这一段的具体优化顺序…"
-              onChange={(e) => setComment(e.target.value)}
-              disabled={locked || dirty}
-            />
-          </label>
-          <button
-            disabled={locked || dirty || !comment.trim()}
-            onClick={() => void addComment()}
-          >
-            保存评论
-          </button>
-          <button
-            disabled={
-              locked ||
-              dirty ||
-              chosen.length === 0 ||
-              (!project.modelReady && project.modelReady !== undefined)
-            }
-            onClick={() => void applyComments()}
-          >
-            按选中评论 AI 修改（{chosen.length}）
-          </button>
-          <p>
-            旧版本评论保留供核对，不会自动套用到新版本；需要在最新版本重新定位。AI
-            不会自动解决评论。
-          </p>
-          {comments.length === 0 && (
-            <p>还没有评论。选择内容并写下第一条修改意见。</p>
-          )}
-          <ul className="slide-comment-list">
-            {comments.map((c) => {
-              const stale = c.version_id !== project.current_version;
-              const page = draft.slides.findIndex(
-                (s) => s.id === c.target.slideId,
-              );
-              return (
-                <li key={c.id}>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={chosen.includes(c.id)}
-                      disabled={
-                        locked ||
-                        dirty ||
-                        stale ||
-                        c.resolved ||
-                        (!chosen.includes(c.id) && chosen.length >= 20)
-                      }
-                      onChange={(e) =>
-                        setChosen((ids) =>
-                          e.target.checked
-                            ? [...ids, c.id]
-                            : ids.filter((x) => x !== c.id),
-                        )
-                      }
-                    />
-                    {page < 0 ? "原页面已删除" : `第 ${page + 1} 页`} ·{" "}
-                    {c.resolved ? "已解决" : "待处理"}
-                    {stale ? " · 旧版本" : ""}
-                  </label>
-                  <blockquote>
-                    {c.quote || fieldLabel(c.target.field)}
-                  </blockquote>
-                  <p>{c.content}</p>
-                  {page >= 0 && (
-                    <button
-                      onClick={() => {
-                        onIndexChange(page);
-                        setField(c.target.field);
-                        setQuote("");
-                      }}
-                    >
-                      定位页面
-                    </button>
-                  )}
-                  <button
-                    disabled={locked}
-                    onClick={() =>
-                      void perform(async () => {
-                        await api(
-                          `/projects/${project.id}/slide-comments/${c.id}`,
-                          "PATCH",
-                          { resolved: !c.resolved },
-                        );
-                        setChosen((ids) => ids.filter((x) => x !== c.id));
-                        await onRefresh();
-                      })
-                    }
-                  >
-                    {c.resolved ? "重新打开评论" : "确认已解决"}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
         </section>
       )}
     </div>

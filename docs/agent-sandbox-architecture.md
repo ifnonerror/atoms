@@ -16,7 +16,7 @@
   -> 分配容器沙箱
   -> 运行官方 DSH Agent
   -> 验收、打包、保存不可变版本
-  -> 提供隔离预览、源码、批注、下载
+  -> 提供隔离预览、源码、选中内容修改上下文、下载
 Agent 沙箱
   -> 查看任务和输入文件
   -> 创建/修改项目文件
@@ -68,8 +68,19 @@ workspace-ppt/
 - 有模板时保留母版、主题、版式；有历史 PPTX 时基于当前版本继续修改。
 - PDF 原图和上传图片以真实文件放入 `assets/`，用户要求复用原始图表时必须嵌入这些文件。
 - 保存前检查 OOXML 包、页数、外部引用、图形越界和明显的文字容量溢出。
-- PowerPoint/LibreOffice 渲染逐页 PNG 作为页面预览和评审批注定位基础。
+- PowerPoint/LibreOffice 渲染逐页 PNG 作为页面预览和字段定位基础。
 - 导出直接返回该不可变版本的原生 PPTX，不重新在客户端绘制。
+
+## DSH Skill
+
+演示任务挂载 `forma-presentation` DSH Skill。它参考官方 Presentations Skill 的模板遵循、写作质量、源图表、可编辑性和视觉检查原则，并适配 Forma 的持久文件工作区与 `python-pptx` 工具链。
+
+- Skill 文件：`skills/forma-presentation/SKILL.md`
+- DSH 插件：`dsh-skill`、`dsh-skill-filesystem`、`dsh-tool-skill`
+- PPT 系统提示要求 Agent 首先调用 `skill` 工具加载 `forma-presentation`
+- `dsh-repeat-tool-reminder` 会在 `workspace_run` 连续重复相同调用时注入纠偏提示
+
+真实 SDK 冒烟测试已验证：Agent 调用 Skill 工具、读取指令、创建项目文件并成功 `workspace_submit`。
 
 ## 真实浏览器验收
 
@@ -120,6 +131,8 @@ FORMA_SANDBOX_IMAGE=forma-agent-sandbox:local
 依赖安装使用独立工具，只允许显式 package spec，使用 `--ignore-scripts`；完成安装后，构建和 Agent 执行恢复无网络模式。
 
 这不等于完整 microVM 或敌对多租户认证。正式部署仍需审查 Docker daemon 暴露面、宿主机加固、镜像供应链、网络策略、磁盘配额和滥用成本。
+
+Windows 下官方 DSH runtime 通过一个仅代理 stdio 的启动器进入独立进程组。该启动器不参与 Agent 推理或工具调用，只避免用户在终端、测试进程或父服务生命周期中产生的 `CTRL_C_EVENT` 同时终止正在执行的 DSH 子进程。
 
 ## 已验证样本
 

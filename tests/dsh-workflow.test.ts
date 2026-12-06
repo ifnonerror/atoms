@@ -317,3 +317,136 @@ test(
     }
   },
 );
+
+test(
+  "DSH turn-stopping guard steers a web turn that ended without project files",
+  { timeout: 90000 },
+  async () => {
+    const r = await run();
+    process.env.FORMA_WEB_WORKSPACE = "process";
+    process.env.FORMA_SANDBOX_MODE = "process";
+    let calls = 0;
+    const bodies: string[] = [];
+    const provider = createServer(async (req, res) => {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      bodies.push(body);
+      calls++;
+      const messageStart = {
+        type: "message_start",
+        message: {
+          id: `guard-${calls}`,
+          type: "message",
+          role: "assistant",
+          content: [],
+          model: "deepseek-flash",
+          usage: { input_tokens: 100, output_tokens: 0 },
+        },
+      };
+      let events: unknown[];
+      if (calls === 1) {
+        events = [
+          messageStart,
+          {
+            type: "content_block_start",
+            index: 0,
+            content_block: { type: "text", text: "" },
+          },
+          {
+            type: "content_block_delta",
+            index: 0,
+            delta: {
+              type: "text_delta",
+              text: "Implementation complete.",
+            },
+          },
+          { type: "content_block_stop", index: 0 },
+          {
+            type: "message_delta",
+            delta: { stop_reason: "end_turn" },
+            usage: { output_tokens: 20 },
+          },
+          { type: "message_stop" },
+        ];
+      } else {
+        const name = calls === 2 ? "workspace_write" : "workspace_submit";
+        const input =
+          calls === 2
+            ? {
+                path: "project/index.html",
+                content:
+                  '<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Recovered</title></head><body><main><h1>Recovered</h1><button id="start">开始</button></main><script>let n=0;setInterval(()=>{document.querySelector("h1").textContent="Recovered "+(++n)},100)</script></body></html>',
+              }
+            : { summary: "Created the web project after the completion guard" };
+        events = [
+          messageStart,
+          {
+            type: "content_block_start",
+            index: 0,
+            content_block: {
+              type: "tool_use",
+              id: `guard-call-${calls}`,
+              name,
+              input: {},
+            },
+          },
+          {
+            type: "content_block_delta",
+            index: 0,
+            delta: {
+              type: "input_json_delta",
+              partial_json: JSON.stringify(input),
+            },
+          },
+          { type: "content_block_stop", index: 0 },
+          {
+            type: "message_delta",
+            delta: { stop_reason: "tool_use" },
+            usage: { output_tokens: 20 },
+          },
+          { type: "message_stop" },
+        ];
+      }
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.end(
+        events
+          .map(
+            (event) =>
+              `event: ${(event as { type: string }).type}\ndata: ${JSON.stringify(event)}\n\n`,
+          )
+          .join(""),
+      );
+    });
+    await new Promise<void>((resolve) =>
+      provider.listen(0, "127.0.0.1", resolve),
+    );
+    process.env.MODEL_BASE_URL = `http://127.0.0.1:${(provider.address() as any).port}`;
+    try {
+      const result = await dshWorkflow.execute({
+        handler: webAppHandler,
+        project: { id: r.pid, kind: "web_app" },
+        input: { prompt: "Build a small web app", attachments: [] },
+        base: null,
+        signal: new AbortController().signal,
+        run: r,
+        transition: async () => {},
+      });
+      assert.equal(calls, 3);
+      assert.match(bodies[1], /host completion audit/i);
+      assert.equal(result.artifact.kind, "web_app");
+      assert.equal(
+        (
+          await query(
+            "SELECT count(*)::int n FROM agent_model_calls WHERE run_id=$1",
+            [r.id],
+          )
+        ).rows[0].n,
+        3,
+      );
+    } finally {
+      process.env.FORMA_WEB_WORKSPACE = "disabled";
+      provider.closeAllConnections();
+      await new Promise<void>((resolve) => provider.close(() => resolve()));
+    }
+  },
+);

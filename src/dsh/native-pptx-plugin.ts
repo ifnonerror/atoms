@@ -5,6 +5,35 @@ import type { Context } from "@deepseek-ai/cordis";
 export const name = "forma-native-pptx";
 export const inject = ["tools"];
 
+function validPlanImage(value: unknown) {
+  if (value === undefined) return true;
+  if (typeof value === "string" && /^source-(?:pdf|image)-\d+$/.test(value))
+    return true;
+  if (!value || typeof value !== "object") return false;
+  const image = value as {
+    alias?: unknown;
+    source?: unknown;
+    crop?: { x?: unknown; y?: unknown; width?: unknown; height?: unknown };
+  };
+  const alias = String(image.alias || image.source || "");
+  if (!/^source-(?:pdf|image)-\d+$/.test(alias)) return false;
+  if (!image.crop) return true;
+  const values = [
+    Number(image.crop.x),
+    Number(image.crop.y),
+    Number(image.crop.width),
+    Number(image.crop.height),
+  ];
+  return (
+    values.every(Number.isFinite) &&
+    values.every((item) => item >= 0 && item <= 1) &&
+    values[2] >= 0.02 &&
+    values[3] >= 0.02 &&
+    values[0] + values[2] <= 1.000001 &&
+    values[1] + values[3] <= 1.000001
+  );
+}
+
 export function apply(ctx: Context) {
   const output = process.env.FORMA_NATIVE_PLAN;
   const editsOutput = process.env.FORMA_NATIVE_EDITS;
@@ -61,13 +90,9 @@ export function apply(ctx: Context) {
             )
               throw Error(`slides[${index}].${field} must be text arrays`);
           }
-          if (
-            slide.image !== undefined &&
-            (typeof slide.image !== "string" ||
-              !/^source-pdf-\d+$/.test(slide.image))
-          )
+          if (!validPlanImage(slide.image))
             throw Error(
-              `slides[${index}].image must reference source-pdf-N from sources.json`,
+              `slides[${index}].image must reference source-pdf-N/source-image-N from sources.json, optionally with a normalized crop`,
             );
         }
         await writeFile(output, JSON.stringify(plan), {

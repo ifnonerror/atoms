@@ -153,7 +153,7 @@ export async function collectOrphans(
       const referenced =
         (
           await q(
-            "SELECT 1 FROM versions WHERE object_key=$1 OR native_pptx_key=$1 OR sandbox_bundle_key=$1 OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(coalesce(native_preview_keys,'[]'::jsonb)) value WHERE value=$1) OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(coalesce(sandbox_qa_keys,'[]'::jsonb)) value WHERE value=$1) UNION ALL SELECT 1 FROM attachments WHERE object_key=$1 OR EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(normalized->'images','[]'::jsonb)) image WHERE image->>'objectKey'=$1) UNION ALL SELECT 1 FROM exports WHERE object_key=$1 UNION ALL SELECT 1 FROM events WHERE payload->>'candidateKey'=$1 LIMIT 1",
+            "SELECT 1 FROM versions WHERE object_key=$1 OR native_pptx_key=$1 OR sandbox_bundle_key=$1 OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(coalesce(native_preview_keys,'[]'::jsonb)) value WHERE value=$1) OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(coalesce(native_background_keys,'[]'::jsonb)) value WHERE value=$1) OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(coalesce(sandbox_qa_keys,'[]'::jsonb)) value WHERE value=$1) UNION ALL SELECT 1 FROM attachments WHERE object_key=$1 OR EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(normalized->'images','[]'::jsonb)) image WHERE image->>'objectKey'=$1) UNION ALL SELECT 1 FROM exports WHERE object_key=$1 UNION ALL SELECT 1 FROM events WHERE payload->>'candidateKey'=$1 LIMIT 1",
             [object.key],
           )
         ).rows.length > 0;

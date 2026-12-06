@@ -21,8 +21,16 @@ export async function startDshGateway(options: {
 }) {
   const token = randomBytes(32).toString("hex");
   let calls = 0,
-    busy = false,
-    failed = false;
+    failed = false,
+    queue = Promise.resolve();
+  const acquire = () => {
+    let release!: () => void;
+    const previous = queue;
+    queue = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return previous.then(() => release);
+  };
   const server = createServer(async (req, res) => {
     if (
       req.method !== "POST" ||
@@ -36,18 +44,18 @@ export async function startDshGateway(options: {
       );
       return;
     }
+    const release = await acquire();
     const callLimit = modelCallLimit();
     if (
-      busy ||
       failed ||
       options.signal.aborted ||
       (callLimit > 0 && calls >= callLimit)
     ) {
       res.writeHead(409);
       res.end('{"error":{"message":"Agent request closed"}}');
+      release();
       return;
     }
-    busy = true;
     const disconnected = new AbortController();
     const signal = AbortSignal.any([options.signal, disconnected.signal]);
     const onClose = () => {
@@ -128,7 +136,12 @@ export async function startDshGateway(options: {
       }
       res.end();
     } catch (error) {
-      failed = true; // Includes uncertain charged outcomes: never replay automatically.
+      // A client can close after consuming a completed upstream response while
+      // the harness decides the turn ended. That is not an uncertain provider
+      // outcome and must not poison an explicit structured recovery call.
+      const clientDisconnected =
+        error instanceof Error && error.message === "DSH client disconnected";
+      if (!clientDisconnected) failed = true;
       if (!res.headersSent) {
         res.writeHead(502, { "content-type": "application/json" });
         res.end(
@@ -143,7 +156,7 @@ export async function startDshGateway(options: {
       } else res.destroy();
     } finally {
       res.off("close", onClose);
-      busy = false;
+      release();
     }
   });
   server.requestTimeout = AGENT_TIMEOUT_MS;

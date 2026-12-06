@@ -62,10 +62,16 @@ export async function preparePptxWorkspace(
   const inputs = path.join(directory, "inputs");
   const assets = path.join(directory, "assets");
   const scripts = path.join(directory, "scripts");
+  const crops = path.join(directory, "crops");
+  const output = path.join(directory, "output");
+  const temp = path.join(directory, "tmp");
   await Promise.all([
     mkdir(inputs, { recursive: true }),
     mkdir(assets, { recursive: true }),
     mkdir(scripts, { recursive: true }),
+    mkdir(crops, { recursive: true }),
+    mkdir(output, { recursive: true }),
+    mkdir(temp, { recursive: true }),
   ]);
   await copyFile(
     path.resolve("scripts/pptx_native.py"),
@@ -246,10 +252,18 @@ export async function preparePptxWorkspace(
       "- working.pptx: current editable file; copy it to final.pptx and modify the copy",
       "- sources.json: exact input and image asset paths",
       "- assets/: source images that may be embedded; never invent a replacement for an explicitly requested source figure",
+      "- `workspace_read` is UTF-8 text only. Never pass a .pptx, .pdf, image, archive or other binary file to it.",
+      "- Do not render, extract or dump template.pptx yourself. The host-provided template summary and sources.json are sufficient.",
+      "- Treat template slides as visual/style references. Do not copy their paper topic, factual content or title unless the user explicitly asks.",
       "",
       "# Required output",
       "Create final.pptx in the workspace root. It must be a real editable PowerPoint file with 1-30 slides.",
-      "Use python-pptx (available as python) and write a script under scripts/ if needed.",
+      "Preferred completion: call workspace_submit_plan once with the complete plan JSON; the tool writes plan.json, runs the trusted builder and validates final.pptx.",
+      "For template-based generation write plan.json and run: python scripts/pptx_native.py build template.pptx plan.json sources.json final.pptx",
+      "For original paper figures, use an image object containing the source-pdf-N alias and a normalized crop around the actual figure. Do not embed a whole PDF page as the figure. Do not write a custom image-cropping script and do not create generated image directories.",
+      "Do not create dump_layouts, export_template, inspect or other one-off template probing scripts.",
+      "Name custom Python files with a .py extension and pass the exact relative path to workspace_run.",
+      "If Python exits non-zero, read the stderr in the tool result, inspect the script with workspace_read, fix it, and do not repeat the identical command.",
       "Do not merely write a plan or JSON and do not claim completion without saving final.pptx.",
       "When the user supplied a PPTX template or asks to preserve an existing version, keep its masters, theme, layouts and unrelated slides.",
       "If the user requires original paper figures, embed the exact files listed in sources.json; do not redraw them with shapes, SVG or CSS.",

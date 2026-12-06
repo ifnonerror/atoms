@@ -124,7 +124,7 @@ async function testPrimaryJourney(
   if (!result.interactions.primaryInputFound) {
     const start = page
       .locator(
-        'button:has-text("开始"), button:has-text("开始游戏"), button:has-text("Play"), button:has-text("Start"), button:has-text("暂停")',
+        'button:not([disabled]):has-text("开始"), button:not([disabled]):has-text("开始游戏"), button:not([disabled]):has-text("Play"), button:not([disabled]):has-text("Start"), button:not([disabled]):has-text("暂停")',
       )
       .first();
     if ((await start.count()) && (await start.isVisible())) {
@@ -147,7 +147,7 @@ async function testPrimaryJourney(
   await input.fill(token);
   const submit = page
     .locator(
-      'button[type="submit"], input[type="submit"], button:has-text("添加"), button:has-text("新增"), button:has-text("创建"), button:has-text("发送"), button:has-text("开始"), button:has-text("Add"), button:has-text("Create"), button:has-text("Start")',
+      'button:not([disabled])[type="submit"], input:not([disabled])[type="submit"], button:not([disabled]):has-text("添加"), button:not([disabled]):has-text("新增"), button:not([disabled]):has-text("创建"), button:not([disabled]):has-text("发送"), button:not([disabled]):has-text("开始"), button:not([disabled]):has-text("Add"), button:not([disabled]):has-text("Create"), button:not([disabled]):has-text("Start")',
     )
     .first();
   result.interactions.submitFound =
@@ -300,8 +300,7 @@ export async function browserCheck(
     "__formaQaProjectData",
     async (_source, request: any) => {
       const key = String(request?.key || "");
-      if (!/^[\w.:-]{1,80}$/.test(key))
-        throw Error("Invalid projectData key");
+      if (!/^[\w.:-]{1,80}$/.test(key)) throw Error("Invalid projectData key");
       if (request.method === "get") {
         const raw = values.get(key);
         return raw === undefined ? null : JSON.parse(raw);

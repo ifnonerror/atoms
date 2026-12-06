@@ -10,10 +10,20 @@ import type { ThemeIdValue } from "../themes.js";
 import { ThemePicker } from "./theme-picker.js";
 import { WebPreview } from "./web-preview.js";
 import { CodePanel } from "./code-panel.js";
+import {
+  ResearchDepthPicker,
+  ResearchModeSwitch,
+  ResearchPanel,
+  type WorkspaceMode,
+} from "./research-panel.js";
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AttachmentFeedback } from "./attachment-feedback.js";
-import { SlidesEditor } from "./slides-editor.js";
+import {
+  SlidesEditor,
+  fieldLabel,
+  type SlideSelectionContext,
+} from "./slides-editor.js";
 import { MAX_ATTACHMENTS_PER_RUN, MAX_PROMPT_CHARS } from "../limits.js";
 import "./style.css";
 type Kind = "web_app" | "slides";
@@ -22,6 +32,7 @@ const stage: Record<string, string> = {
   queued: "等待执行",
   waiting: "等待执行",
   preparing: "准备上下文",
+  researching: "深度研究中",
   generating: "正在生成",
   validating: "正在检查",
   succeeded: "已保存新版本",
@@ -38,6 +49,8 @@ function App() {
     [current, setCurrent] = useState<any>(null),
     [kind, setKind] = useState<Kind>("web_app"),
     [themeId, setThemeId] = useState<ThemeIdValue | "">(""),
+    [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("create"),
+    [researchMaxSources, setResearchMaxSources] = useState(6),
     [prompt, setPrompt] = useState(""),
     [retryTarget, setRetryTarget] = useState<{
       projectId: string;
@@ -50,6 +63,8 @@ function App() {
     [busy, setBusy] = useState(false),
     [tab, setTab] = useState<ResultTab>("preview"),
     [slide, setSlide] = useState(0),
+    [slideSelection, setSlideSelection] =
+      useState<SlideSelectionContext | null>(null),
     [history, setHistory] = useState(false),
     [sidebarExpanded, setSidebarExpanded] = useState(false),
     [exportJob, setExportJob] = useState<ExportJob | null>(null),
@@ -154,7 +169,23 @@ function App() {
     const count =
       current?.artifact?.kind === "slides" ? current.artifact.slides.length : 0;
     setSlide((index) => Math.max(0, Math.min(index, Math.max(0, count - 1))));
+    setSlideSelection(null);
   }, [current?.current_version]);
+  useEffect(() => {
+    if (!slideSelection) return;
+    const frame = requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLTextAreaElement>(
+          '.composer textarea[aria-label="需求描述"]',
+        )
+        ?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [
+    slideSelection?.target.slideId,
+    slideSelection?.target.field,
+    slideSelection?.quote,
+  ]);
   const resetWorkspace = () => {
     if (
       slideDirty &&
@@ -172,8 +203,11 @@ function App() {
     setEvents([]);
     setRuntime("");
     setSlide(0);
+    setSlideSelection(null);
     setTab("preview");
     setThemeId("");
+    setWorkspaceMode("create");
+    setResearchMaxSources(6);
     setRetryTarget(null);
     historyUrl(null);
   };
@@ -188,11 +222,14 @@ function App() {
     setCurrent(null);
     setRetryTarget(null);
     setThemeId("");
+    setWorkspaceMode("create");
+    setResearchMaxSources(6);
     setError("");
     setPrompt("");
     setSelected([]);
     setTab("preview");
     setSlide(0);
+    setSlideSelection(null);
     setExportJob(null);
     setRuntime("");
     setHistory(false);
@@ -225,7 +262,18 @@ function App() {
     const sentPrompt = prompt;
     const sentAttachments = [...selected];
     const sentTheme = themeId;
+    const sentMode = workspaceMode;
+    const sentResearchMaxSources = researchMaxSources;
     const sentRetry = retryTarget;
+    const sentSlideTargets =
+      current?.kind === "slides" && slideSelection
+        ? [
+            {
+              target: slideSelection.target,
+              quote: slideSelection.quote,
+            },
+          ]
+        : [];
     setBusy(true);
     setError("");
     try {
@@ -238,6 +286,18 @@ function App() {
           ? { retryOf: sentRetry.runId }
           : {}),
         ...(p.kind === "slides" && sentTheme ? { themeId: sentTheme } : {}),
+        ...(p.kind === "slides" && sentSlideTargets.length
+          ? { slideTargets: sentSlideTargets }
+          : {}),
+        mode: sentMode,
+        ...(sentMode === "deep_research"
+          ? {
+              research: {
+                enabled: true,
+                maxSources: sentResearchMaxSources,
+              },
+            }
+          : {}),
       };
       const signature = JSON.stringify({ projectId: p.id, ...input });
       if (submission.current?.signature !== signature)
@@ -249,6 +309,7 @@ function App() {
       // A later draft typed while submission is pending belongs to the user.
       setPrompt((draft) => (draft === sentPrompt ? "" : draft));
       setRetryTarget((target) => (target === sentRetry ? null : target));
+      setSlideSelection(null);
       await refresh(p.id);
     } catch (e) {
       setError((e as Error).message);
@@ -484,8 +545,16 @@ function App() {
             <div className="eyebrow">
               <span /> 从想法到可用的作品
             </div>
-            <h1>描述你的想法，开始构建。</h1>
-            <p className="hero-sub">创建交互应用，或把资料变成下一场演示。</p>
+            <h1>
+              {workspaceMode === "deep_research"
+                ? "把一个复杂问题研究透彻。"
+                : "描述你的想法，开始构建。"}
+            </h1>
+            <p className="hero-sub">
+              {workspaceMode === "deep_research"
+                ? "先检索来源、核验证据，再生成演示、网页或游戏。"
+                : "创建交互应用，或把资料变成下一场演示。"}
+            </p>
             <Composer
               {...{
                 prompt,
@@ -503,6 +572,12 @@ function App() {
                 setSelected,
                 themeId,
                 setThemeId,
+                workspaceMode,
+                setWorkspaceMode,
+                researchMaxSources,
+                setResearchMaxSources,
+                slideSelection,
+                clearSlideSelection: () => setSlideSelection(null),
               }}
             />
             <div className="kind-switch">
@@ -522,41 +597,59 @@ function App() {
               </button>
             </div>
             <div className="examples">
-              {(kind === "web_app"
+              {(workspaceMode === "deep_research"
                 ? [
                     [
-                      "◷",
-                      "专注任务板",
-                      "制作一个可新增、完成和筛选任务的精致任务板，数据刷新后保留。",
-                    ],
-                    [
-                      "↗",
-                      "个人作品集",
-                      "制作一个适合设计师的交互作品集，带分类筛选和项目详情。",
-                    ],
-                    [
-                      "◈",
-                      "预算计算器",
-                      "制作一个旅行预算计算器，可以增删开销并按类别汇总。",
-                    ],
-                  ]
-                : [
-                    [
-                      "▤",
-                      "产品发布会",
-                      "生成6页产品发布演示文稿：用户痛点、产品方案、核心价值、功能亮点、使用场景和下一步。",
+                      "⊕",
+                      "技术趋势研究",
+                      "研究生成式 AI 编程工具的最新进展、主要玩家和关键差异，并做成一份汇报。",
                     ],
                     [
                       "◎",
-                      "项目汇报",
-                      "生成6页项目进展汇报，内容简洁、层级清晰，深色商务主题。",
+                      "竞品与市场分析",
+                      "深入比较三个协作产品的定位、核心功能和用户反馈，整理成有来源的报告。",
                     ],
                     [
                       "✳",
-                      "从资料开始",
-                      "根据我上传的资料，整理一份面向非技术受众的5页演示文稿。",
+                      "论文综述",
+                      "检索某个研究方向的重要论文和近期进展，梳理方法、证据与争议，并生成 PPT。",
                     ],
                   ]
+                : kind === "web_app"
+                  ? [
+                      [
+                        "◷",
+                        "专注任务板",
+                        "制作一个可新增、完成和筛选任务的精致任务板，数据刷新后保留。",
+                      ],
+                      [
+                        "↗",
+                        "个人作品集",
+                        "制作一个适合设计师的交互作品集，带分类筛选和项目详情。",
+                      ],
+                      [
+                        "◈",
+                        "预算计算器",
+                        "制作一个旅行预算计算器，可以增删开销并按类别汇总。",
+                      ],
+                    ]
+                  : [
+                      [
+                        "▤",
+                        "产品发布会",
+                        "生成6页产品发布演示文稿：用户痛点、产品方案、核心价值、功能亮点、使用场景和下一步。",
+                      ],
+                      [
+                        "◎",
+                        "项目汇报",
+                        "生成6页项目进展汇报，内容简洁、层级清晰、深色商务主题。",
+                      ],
+                      [
+                        "✳",
+                        "从资料开始",
+                        "根据我上传的资料，整理一份面向非技术受众的5页演示文稿。",
+                      ],
+                    ]
               ).map(([i, t, p]) => (
                 <button key={t} onClick={() => setPrompt(p)}>
                   <span>{i}</span>
@@ -598,6 +691,25 @@ function App() {
                     <article className={"message " + m.role} key={m.id}>
                       <label>{m.role === "user" ? "你" : "Forma"}</label>
                       <div>{m.content}</div>
+                      {m.context?.slideTargets?.map(
+                        (selection: any, index: number) => {
+                          const page = current.artifact?.slides?.findIndex(
+                            (item: any) => item.id === selection.target.slideId,
+                          );
+                          return (
+                            <small
+                              className="message-context"
+                              key={`${selection.target.slideId}:${selection.target.field}:${index}`}
+                            >
+                              ✦ 第 {page >= 0 ? page + 1 : "?"} 页 ·{" "}
+                              {fieldLabel(selection.target.field)}
+                              {selection.quote
+                                ? ` · “${String(selection.quote).slice(0, 80)}”`
+                                : ""}
+                            </small>
+                          );
+                        },
+                      )}
                       {m.attachment_ids?.length > 0 && (
                         <small>▧ 附带 {m.attachment_ids.length} 个文件</small>
                       )}
@@ -629,7 +741,7 @@ function App() {
                           onClick={() => {
                             if (current.run.input?.commentIds?.length) {
                               setError(
-                                "这是定向评论任务。请在“编辑与评论”中重新选中当前版本的评论，再提交；不会自动重试或丢失定位。",
+                                "这是旧版评论任务，无法从当前界面恢复评论选择。请在“选择给 AI”中重新定位页面内容后提交。",
                               );
                               return;
                             }
@@ -641,6 +753,35 @@ function App() {
                             setSelected(draft.attachments);
                             selectedRef.current = draft.attachments;
                             setThemeId(draft.themeId);
+                            setWorkspaceMode(
+                              draft.mode === "deep_research" ||
+                                draft.research?.enabled
+                                ? "deep_research"
+                                : "create",
+                            );
+                            setResearchMaxSources(
+                              draft.research?.maxSources || 6,
+                            );
+                            const restoredTarget = draft.slideTargets?.[0];
+                            const restoredIndex = restoredTarget
+                              ? current.artifact.slides.findIndex(
+                                  (item: any) =>
+                                    item.id === restoredTarget.target.slideId,
+                                )
+                              : -1;
+                            if (restoredTarget && restoredIndex >= 0) {
+                              setSlide(restoredIndex);
+                              setSlideSelection({
+                                target: restoredTarget.target as any,
+                                quote: restoredTarget.quote || "",
+                                page: restoredIndex,
+                                label: fieldLabel(restoredTarget.target.field),
+                                slideTitle:
+                                  current.artifact.slides[restoredIndex].title,
+                              });
+                            } else {
+                              setSlideSelection(null);
+                            }
                             setRetryTarget({
                               projectId: current.id,
                               runId: draft.retryOf,
@@ -676,6 +817,12 @@ function App() {
                   setSelected,
                   themeId,
                   setThemeId,
+                  workspaceMode,
+                  setWorkspaceMode,
+                  researchMaxSources,
+                  setResearchMaxSources,
+                  slideSelection,
+                  clearSlideSelection: () => setSlideSelection(null),
                 }}
               />
             </section>
@@ -703,6 +850,20 @@ function App() {
                     onClick={() => setTab("preview")}
                   >
                     {current.kind === "slides" ? "▤ 演示预览" : "◉ 实时预览"}
+                  </button>
+                  <button
+                    role="tab"
+                    aria-selected={tab === "research"}
+                    tabIndex={tab === "research" ? 0 : -1}
+                    aria-controls="result-panel"
+                    id="tab-research"
+                    className={tab === "research" ? "selected" : ""}
+                    onClick={() => changeTab("research")}
+                  >
+                    ⊕ 研究来源
+                    {current.research?.sources?.length
+                      ? ` ${current.research.sources.length}`
+                      : ""}
                   </button>
                   <button
                     role="tab"
@@ -751,6 +912,8 @@ function App() {
                         : "发送需求后，在这里查看并体验结果。"}
                     </p>
                   </div>
+                ) : tab === "research" ? (
+                  <ResearchPanel research={current.research} />
                 ) : tab === "code" ? (
                   current.kind === "slides" ? (
                     <pre className="code">
@@ -798,7 +961,8 @@ function App() {
                       <div className="check-evidence">
                         <h3>浏览器验收截图</h3>
                         <p>
-                          截图来自保存版本时的真实 Chromium 运行，不代表设计质量已经独立评审。
+                          截图来自保存版本时的真实 Chromium
+                          运行，不代表设计质量已经独立评审。
                         </p>
                         <div>
                           {current.artifact.qaImageUrls.map(
@@ -832,6 +996,8 @@ function App() {
                     onIndexChange={setSlide}
                     blocked={!!running || busy}
                     onDirty={setSlideDirty}
+                    onSelectionChange={setSlideSelection}
+                    selection={slideSelection}
                     onRefresh={async () => {
                       const updated = await refresh(current.id);
                       setError("");
@@ -937,9 +1103,60 @@ function Composer({
   setSelected,
   themeId,
   setThemeId,
+  workspaceMode,
+  setWorkspaceMode,
+  researchMaxSources,
+  setResearchMaxSources,
+  slideSelection,
+  clearSlideSelection,
 }: any) {
   return (
-    <div className="composer">
+    <div
+      className={
+        "composer" +
+        (workspaceMode === "deep_research" ? " is-research-mode" : "")
+      }
+    >
+      <div className="workspace-mode-row">
+        <ResearchModeSwitch
+          mode={workspaceMode}
+          disabled={busy || !!running}
+          onChange={setWorkspaceMode}
+        />
+        {workspaceMode === "deep_research" && (
+          <ResearchDepthPicker
+            value={researchMaxSources}
+            disabled={busy || !!running}
+            onChange={setResearchMaxSources}
+          />
+        )}
+        <small>
+          {workspaceMode === "deep_research"
+            ? "先研究再创作 · 来源会保存到项目中"
+            : "直接开始制作"}
+        </small>
+      </div>
+      {slideSelection && (
+        <div className="ai-selection-chip" role="status">
+          <span aria-hidden="true">✦</span>
+          <div>
+            <small>AI 批注 · 已选中 PPT 内容</small>
+            <b>
+              第 {slideSelection.page + 1} 页 · {slideSelection.label}
+            </b>
+            {slideSelection.quote && (
+              <q>{slideSelection.quote.slice(0, 160)}</q>
+            )}
+          </div>
+          <button
+            type="button"
+            aria-label="移除 AI 修改位置"
+            onClick={clearSlideSelection}
+          >
+            ×
+          </button>
+        </div>
+      )}
       <textarea
         aria-label="需求描述"
         value={prompt}
@@ -952,9 +1169,15 @@ function Composer({
           );
         }}
         placeholder={
-          kind === "slides"
-            ? "这次，你想向谁讲述什么？"
-            : "描述你的想法，例如一个能保存数据的任务板…"
+          slideSelection
+            ? slideSelection.target.field.startsWith("picture.")
+              ? "描述图片操作，例如：只保留图表、放大一点、缩小一点…"
+              : "在左侧描述要怎样修改选中的 PPT 内容…"
+            : workspaceMode === "deep_research"
+              ? "输入要深入研究的问题，以及最终想做成的作品…"
+              : kind === "slides"
+                ? "这次，你想向谁讲述什么？"
+                : "描述你的想法，例如一个能保存数据的任务板…"
         }
         maxLength={MAX_PROMPT_CHARS}
       />

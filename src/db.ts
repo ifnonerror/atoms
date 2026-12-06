@@ -75,7 +75,7 @@ export async function initDb() {
   const migration = `
 CREATE TABLE IF NOT EXISTS sessions(id text PRIMARY KEY, token_hash text UNIQUE NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS projects(id text PRIMARY KEY, owner_id text NOT NULL REFERENCES sessions(id), kind text NOT NULL, title text NOT NULL, current_version text, revision int NOT NULL DEFAULT 0, active_run text, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
-CREATE TABLE IF NOT EXISTS messages(id text PRIMARY KEY, project_id text NOT NULL REFERENCES projects(id), role text NOT NULL, content text NOT NULL, run_id text, attachment_ids jsonb NOT NULL DEFAULT '[]', created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS messages(id text PRIMARY KEY, project_id text NOT NULL REFERENCES projects(id), role text NOT NULL, content text NOT NULL, run_id text, attachment_ids jsonb NOT NULL DEFAULT '[]', context jsonb NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS attachments(id text PRIMARY KEY, project_id text NOT NULL REFERENCES projects(id), name text NOT NULL, mime text NOT NULL, size int NOT NULL, hash text NOT NULL, object_key text NOT NULL, status text NOT NULL, normalized jsonb, error text, created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS runs(id text PRIMARY KEY, project_id text NOT NULL REFERENCES projects(id), base_version text, base_revision int NOT NULL, input jsonb NOT NULL, status text NOT NULL, stage text NOT NULL, idem text NOT NULL, claim text, lease_until timestamptz, error text, usage jsonb, result_version text, retry_of text, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), UNIQUE(project_id,idem));
 CREATE TABLE IF NOT EXISTS model_budget(run_id text PRIMARY KEY REFERENCES runs(id), claim text NOT NULL, model text NOT NULL, input_tokens int NOT NULL, max_output_tokens int NOT NULL, reserved_micros bigint NOT NULL CHECK(reserved_micros>=0), input_rate bigint NOT NULL, output_rate bigint NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
@@ -86,6 +86,7 @@ CREATE TABLE IF NOT EXISTS events(run_id text NOT NULL REFERENCES runs(id), seq 
 CREATE TABLE IF NOT EXISTS versions(id text PRIMARY KEY, project_id text NOT NULL REFERENCES projects(id), parent_id text, run_id text UNIQUE REFERENCES runs(id), object_key text NOT NULL, hash text NOT NULL, checks jsonb NOT NULL, title text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS exports(id text PRIMARY KEY, project_id text NOT NULL REFERENCES projects(id), version_id text NOT NULL REFERENCES versions(id), exporter text NOT NULL, status text NOT NULL, claim text, lease_until timestamptz, object_key text, error text, created_at timestamptz NOT NULL DEFAULT now(), UNIQUE(version_id,exporter));
 CREATE TABLE IF NOT EXISTS slide_comments(id text PRIMARY KEY, project_id text NOT NULL REFERENCES projects(id), version_id text NOT NULL REFERENCES versions(id), target jsonb NOT NULL, quote text NOT NULL, content text NOT NULL, resolved boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS research_reports(id text PRIMARY KEY, project_id text NOT NULL REFERENCES projects(id), run_id text NOT NULL UNIQUE REFERENCES runs(id), version_id text REFERENCES versions(id), question text NOT NULL, status text NOT NULL, provider text NOT NULL, queries jsonb NOT NULL DEFAULT '[]', sources jsonb NOT NULL DEFAULT '[]', warnings jsonb NOT NULL DEFAULT '[]', stats jsonb NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
 CREATE SEQUENCE IF NOT EXISTS export_request_sequence;
 ALTER TABLE exports ADD COLUMN IF NOT EXISTS request_seq bigint NOT NULL DEFAULT 0;
 ALTER TABLE exports ADD COLUMN IF NOT EXISTS revision int NOT NULL DEFAULT 0;
@@ -94,8 +95,10 @@ CREATE TABLE IF NOT EXISTS project_data(project_id text NOT NULL REFERENCES proj
 ALTER TABLE attachments ADD COLUMN IF NOT EXISTS claim text;
 ALTER TABLE attachments ADD COLUMN IF NOT EXISTS lease_until timestamptz;
 ALTER TABLE attachments ADD COLUMN IF NOT EXISTS derived_from text;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS context jsonb NOT NULL DEFAULT '{}';
 ALTER TABLE versions ADD COLUMN IF NOT EXISTS native_pptx_key text;
 ALTER TABLE versions ADD COLUMN IF NOT EXISTS native_preview_keys jsonb;
+ALTER TABLE versions ADD COLUMN IF NOT EXISTS native_background_keys jsonb;
 ALTER TABLE versions ADD COLUMN IF NOT EXISTS sandbox_bundle_key text;
 ALTER TABLE versions ADD COLUMN IF NOT EXISTS sandbox_entry text;
 ALTER TABLE versions ADD COLUMN IF NOT EXISTS sandbox_files jsonb;
@@ -109,6 +112,7 @@ ALTER TABLE sessions ALTER COLUMN expires_at SET NOT NULL;
 CREATE TABLE IF NOT EXISTS quota_guard(id int PRIMARY KEY);
 INSERT INTO quota_guard(id) VALUES(1) ON CONFLICT DO NOTHING;
 CREATE INDEX IF NOT EXISTS runs_status ON runs(status,created_at);
+CREATE INDEX IF NOT EXISTS research_reports_project ON research_reports(project_id,created_at DESC);
 `;
   await tx(async (q) => {
     // API and standalone worker can boot together against the same PostgreSQL.

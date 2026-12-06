@@ -50,6 +50,7 @@ test(
           DATA_DIR: root,
           PORT: String(port),
           PREVIEW_PORT: String(previewPort),
+          APP_ORIGIN: "",
         },
       });
       child.stdout!.on("data", (data) => {
@@ -81,6 +82,12 @@ test(
       assert.match(
         preview.headers.get("content-security-policy")!,
         /connect-src 'none'/,
+      );
+      assert.match(
+        preview.headers.get("content-security-policy")!,
+        new RegExp(
+          `frame-ancestors http://localhost:${port} http://127\\.0\\.0\\.1:${port}`,
+        ),
       );
       const session = await fetch(origin + "/api/session", {
         method: "POST",

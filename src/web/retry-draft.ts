@@ -5,7 +5,20 @@ export function retryDraft(
   run: {
     id: string;
     status: string;
-    input: { prompt: string; attachments?: string[]; themeId?: unknown };
+    input: {
+      prompt: string;
+      attachments?: string[];
+      themeId?: unknown;
+      mode?: "create" | "deep_research";
+      research?: {
+        enabled: boolean;
+        maxSources?: number;
+      };
+      slideTargets?: {
+        target: { slideId: string; field: string };
+        quote?: string;
+      }[];
+    };
   },
   messages: {
     role: string;
@@ -32,5 +45,10 @@ export function retryDraft(
     prompt: run.input.prompt,
     attachments: [...fallbackAttachments],
     themeId: theme.success ? theme.data : ("" as const),
+    slideTargets: structuredClone(run.input.slideTargets || []),
+    mode:
+      run.input.mode ||
+      (run.input.research?.enabled ? "deep_research" : "create"),
+    research: structuredClone(run.input.research || null),
   };
 }

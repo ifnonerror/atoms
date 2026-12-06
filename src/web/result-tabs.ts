@@ -1,4 +1,4 @@
-export const RESULT_TABS = ["preview", "code", "checks"] as const;
+export const RESULT_TABS = ["preview", "research", "code", "checks"] as const;
 export type ResultTab = (typeof RESULT_TABS)[number];
 /** WAI-ARIA horizontal tabs: selection follows focus, wraps at both ends. */
 export function nextResultTab(

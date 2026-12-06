@@ -1,6 +1,6 @@
 import { monetaryBudgetEnabled } from "./budget-config.js";
 import { MAX_ATTACHMENTS_PER_RUN } from "./limits.js";
-import { targetValue } from "./slide-target.js";
+import { targetValue, type SlideSelectionData } from "./slide-target.js";
 import { Deck } from "./schema.js";
 import { dshWorkflow } from "./dsh/workflow.js";
 import { bindValidationReport } from "./validation-report.js";
@@ -21,7 +21,13 @@ export async function createRun(
     idempotencyKey: string;
     retryOf?: string;
     commentIds?: string[];
+    slideTargets?: SlideSelectionData[];
     themeId?: ThemeIdValue;
+    mode?: "create" | "deep_research";
+    research?: {
+      enabled: boolean;
+      maxSources?: number;
+    };
   },
 ) {
   return tx(async (q) => {
@@ -53,7 +59,13 @@ export async function createRun(
         (prior.retryOf ?? null) !== (body.retryOf ?? null) ||
         (prior.themeId ?? null) !== (body.themeId ?? null) ||
         JSON.stringify(prior.commentIds ?? []) !==
-          JSON.stringify(body.commentIds ?? [])
+          JSON.stringify(body.commentIds ?? []) ||
+        JSON.stringify(prior.slideTargets ?? []) !==
+          JSON.stringify(body.slideTargets ?? []) ||
+        JSON.stringify(prior.mode ?? "create") !==
+          JSON.stringify(body.mode ?? "create") ||
+        JSON.stringify(prior.research ?? null) !==
+          JSON.stringify(body.research ?? null)
       )
         throw new InputError("幂等键已用于不同请求，请使用新的请求标识", 409);
       return prev;
@@ -118,13 +130,16 @@ export async function createRun(
     )
       throw new InputError("今日生成次数上限已达到");
     let comments;
-    if (body.commentIds) {
+    if (body.commentIds || body.slideTargets?.length) {
       if (
         p.kind !== "slides" ||
         !p.current_version ||
-        new Set(body.commentIds).size !== body.commentIds.length
+        (body.commentIds &&
+          new Set(body.commentIds).size !== body.commentIds.length)
       )
-        throw new InputError("评论请求无效");
+        throw new InputError("定向修改请求无效");
+      if (body.commentIds && body.slideTargets?.length)
+        throw new InputError("评论与页面选择不能同时提交");
       const row = (
         await q(
           "SELECT object_key FROM versions WHERE id=$1 AND project_id=$2",
@@ -135,24 +150,50 @@ export async function createRun(
         JSON.parse((await get(row.object_key)).toString()),
       );
       comments = [];
-      for (const cid of body.commentIds) {
-        const c = (
-          await q(
-            "SELECT * FROM slide_comments WHERE id=$1 AND project_id=$2",
-            [cid, p.id],
-          )
-        ).rows[0];
-        if (!c || c.resolved || c.version_id !== p.current_version)
-          throw new InputError(
-            "评论已解决或属于旧版本，请在当前版本重新定位",
-            409,
-          );
-        try {
-          targetValue(deck, c.target);
-        } catch (e) {
-          throw new InputError((e as Error).message);
+      if (body.commentIds) {
+        for (const cid of body.commentIds) {
+          const c = (
+            await q(
+              "SELECT * FROM slide_comments WHERE id=$1 AND project_id=$2",
+              [cid, p.id],
+            )
+          ).rows[0];
+          if (!c || c.resolved || c.version_id !== p.current_version)
+            throw new InputError(
+              "评论已解决或属于旧版本，请在当前版本重新定位",
+              409,
+            );
+          try {
+            targetValue(deck, c.target);
+          } catch (e) {
+            throw new InputError((e as Error).message);
+          }
+          comments.push({
+            target: c.target,
+            quote: c.quote,
+            content: c.content,
+          });
         }
-        comments.push({ target: c.target, quote: c.quote, content: c.content });
+      } else {
+        const seen = new Set<string>();
+        for (const selection of body.slideTargets!) {
+          const key = `${selection.target.slideId}:${selection.target.field}`;
+          if (seen.has(key)) throw new InputError("同一个内容位置不能重复选择");
+          seen.add(key);
+          let value: string;
+          try {
+            value = targetValue(deck, selection.target);
+          } catch (e) {
+            throw new InputError((e as Error).message);
+          }
+          if (selection.quote && !value.includes(selection.quote))
+            throw new InputError("选中的原文已变化，请重新选择内容");
+          comments.push({
+            target: selection.target,
+            quote: selection.quote,
+            content: "按本次对话中的要求修改所选内容",
+          });
+        }
       }
     }
     const savedInput = { ...body, ...(comments ? { comments } : {}) };
@@ -170,8 +211,18 @@ export async function createRun(
       ],
     );
     await q(
-      "INSERT INTO messages(id,project_id,role,content,run_id,attachment_ids) VALUES($1,$2,$3,$4,$5,$6)",
-      [id(), p.id, "user", body.prompt, rid, JSON.stringify(body.attachments)],
+      "INSERT INTO messages(id,project_id,role,content,run_id,attachment_ids,context) VALUES($1,$2,$3,$4,$5,$6,$7)",
+      [
+        id(),
+        p.id,
+        "user",
+        body.prompt,
+        rid,
+        JSON.stringify(body.attachments),
+        JSON.stringify(
+          body.slideTargets?.length ? { slideTargets: body.slideTargets } : {},
+        ),
+      ],
     );
     await q("UPDATE projects SET active_run=$2 WHERE id=$1", [p.id, rid]);
     await event(q, rid, "queued", { message: "请求已接收" });
@@ -381,6 +432,7 @@ export async function processRun() {
       | {
           pptxKey: string;
           previewKeys: string[];
+          backgroundKeys: string[];
           slideCount: number;
         }
       | undefined;
@@ -388,6 +440,9 @@ export async function processRun() {
       const pptxKey = `versions/${p.id}/${vid}.pptx`,
         previewKeys = result.native.previews.map(
           (_, index) => `native-previews/${p.id}/${vid}/${index}.png`,
+        ),
+        backgroundKeys = result.native.backgrounds.map(
+          (_, index) => `native-backgrounds/${p.id}/${vid}/${index}.png`,
         );
       await Promise.all([
         put(
@@ -398,10 +453,14 @@ export async function processRun() {
         ...result.native.previews.map((bytes, index) =>
           put(previewKeys[index], bytes, "image/png"),
         ),
+        ...result.native.backgrounds.map((bytes, index) =>
+          put(backgroundKeys[index], bytes, "image/png"),
+        ),
       ]);
       native = {
         pptxKey,
         previewKeys,
+        backgroundKeys,
         slideCount: result.native.slideCount,
       };
     }
@@ -484,6 +543,7 @@ export async function commitGeneratedVersion(
     native?: {
       pptxKey: string;
       previewKeys: string[];
+      backgroundKeys: string[];
       slideCount: number;
     };
     sandbox?: {
@@ -540,10 +600,19 @@ export async function commitGeneratedVersion(
         artifact.title,
       ],
     );
+    await q(
+      "UPDATE research_reports SET version_id=$2,updated_at=now() WHERE run_id=$1",
+      [run.id, vid],
+    );
     if (native)
       await q(
-        "UPDATE versions SET native_pptx_key=$2,native_preview_keys=$3 WHERE id=$1",
-        [vid, native.pptxKey, JSON.stringify(native.previewKeys)],
+        "UPDATE versions SET native_pptx_key=$2,native_preview_keys=$3,native_background_keys=$4 WHERE id=$1",
+        [
+          vid,
+          native.pptxKey,
+          JSON.stringify(native.previewKeys),
+          JSON.stringify(native.backgroundKeys),
+        ],
       );
     if (sandbox)
       await q(

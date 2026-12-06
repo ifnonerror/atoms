@@ -1,9 +1,10 @@
 import type { ArtifactHandler } from "./handlers.js";
 import type { ArtifactData } from "./schema.js";
-export type WorkflowStage = "generating" | "validating";
+export type WorkflowStage = "researching" | "generating" | "validating";
 export type NativePptxArtifact = {
   pptx: Buffer;
   previews: Buffer[];
+  backgrounds: Buffer[];
   slideCount: number;
   warnings: string[];
 };

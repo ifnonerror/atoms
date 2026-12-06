@@ -124,3 +124,122 @@ test("DSH broker rejects model/token/stream changes before reservation", async (
     }
   }
 });
+
+test("DSH broker queues concurrent model requests without losing either dispatch", async () => {
+  let active = 0;
+  let maxActive = 0;
+  const upstream = createServer(async (req, res) => {
+    for await (const _ of req) {
+    }
+    active++;
+    maxActive = Math.max(maxActive, active);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end("event: message_stop\ndata: {}\n\n");
+    active--;
+  });
+  await new Promise<void>((resolve) =>
+    upstream.listen(0, "127.0.0.1", resolve),
+  );
+  const reservations: number[] = [];
+  const gateway = await startDshGateway({
+    run: { id: "concurrent", claim: "concurrent" },
+    model: "deepseek-flash",
+    key: "provider-secret-test",
+    baseURL: `http://127.0.0.1:${(upstream.address() as any).port}`,
+    signal: new AbortController().signal,
+    reserve: async (_run, ordinal) => {
+      reservations.push(ordinal);
+    },
+  });
+  try {
+    const body = JSON.stringify({
+      model: "deepseek-flash",
+      max_tokens: modelMaxOutput(),
+      stream: true,
+    });
+    const send = () =>
+      fetch(gateway.url + "/v1/messages", {
+        method: "POST",
+        headers: {
+          "x-api-key": gateway.token,
+          "content-type": "application/json",
+        },
+        body,
+      });
+    const responses = await Promise.all([send(), send()]);
+    assert.deepEqual(
+      responses.map((response) => response.status),
+      [200, 200],
+    );
+    await Promise.all(responses.map((response) => response.text()));
+    assert.equal(maxActive, 1);
+    assert.deepEqual(reservations, [1, 2]);
+  } finally {
+    await gateway.close();
+    upstream.closeAllConnections();
+    await new Promise<void>((resolve) => upstream.close(() => resolve()));
+  }
+});
+
+test("client disconnect after a model stream does not poison explicit structured recovery", async () => {
+  let calls = 0;
+  const upstream = createServer(async (req, res) => {
+    for await (const _ of req) {
+    }
+    calls++;
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.write("event: content_block_delta\ndata: {}\n\n");
+    if (calls > 1) res.end();
+  });
+  await new Promise<void>((resolve) =>
+    upstream.listen(0, "127.0.0.1", resolve),
+  );
+  const reservations: number[] = [];
+  const gateway = await startDshGateway({
+    run: { id: "disconnect-recovery", claim: "disconnect-recovery" },
+    model: "deepseek-flash",
+    key: "provider-secret-test",
+    baseURL: `http://127.0.0.1:${(upstream.address() as any).port}`,
+    signal: new AbortController().signal,
+    reserve: async (_run, ordinal) => {
+      reservations.push(ordinal);
+    },
+  });
+  const body = {
+    model: "deepseek-flash",
+    max_tokens: modelMaxOutput(),
+    stream: true,
+  };
+  try {
+    const controller = new AbortController();
+    const first = await fetch(gateway.url + "/v1/messages", {
+      method: "POST",
+      headers: {
+        "x-api-key": gateway.token,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    const reader = first.body!.getReader();
+    await reader.read();
+    controller.abort();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    const recovered = await fetch(gateway.url + "/v1/messages", {
+      method: "POST",
+      headers: {
+        "x-api-key": gateway.token,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    assert.equal(recovered.status, 200);
+    await recovered.text();
+    assert.deepEqual(reservations, [1, 2]);
+  } finally {
+    await gateway.close();
+    upstream.closeAllConnections();
+    await new Promise<void>((resolve) => upstream.close(() => resolve()));
+  }
+});

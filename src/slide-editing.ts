@@ -21,6 +21,16 @@ export function registerSlideEditing(
         baseVersion: z.string().uuid(),
         submissionId: z.string().uuid(),
         deck: Deck,
+        nativeImages: z
+          .array(
+            z.object({
+              slideId: z.string().min(1).max(80),
+              field: z.string().regex(/^picture\.\d+$/),
+              attachmentId: z.string().uuid(),
+            }),
+          )
+          .max(20)
+          .default([]),
       })
       .parse(req.body);
     if (p.kind !== "slides") throw new InputError("仅演示文稿支持此操作");
@@ -30,6 +40,8 @@ export function registerSlideEditing(
         [b.baseVersion, p.id],
       )
     ).rows[0]?.native_pptx_key;
+    if (!baseNative && b.nativeImages.length)
+      throw new InputError("当前版本不是原生PPTX，不能替换原生图片");
     let checked;
     try {
       checked = baseNative
@@ -43,6 +55,14 @@ export function registerSlideEditing(
         await q("SELECT * FROM projects WHERE id=$1 FOR UPDATE", [p.id])
       ).rows[0];
       const serialized = JSON.stringify(checked.artifact);
+      const persistedHash = hash(
+        baseNative
+          ? JSON.stringify({
+              deck: checked.artifact,
+              nativeImages: b.nativeImages,
+            })
+          : serialized,
+      );
       const prior = (
         await q("SELECT * FROM versions WHERE id=$1", [b.submissionId])
       ).rows[0];
@@ -50,7 +70,7 @@ export function registerSlideEditing(
         if (
           prior.project_id !== p.id ||
           prior.parent_id !== b.baseVersion ||
-          prior.hash !== hash(serialized)
+          prior.hash !== persistedHash
         )
           throw new InputError("保存标识已用于其他内容", 409);
         return { version: prior.id };
@@ -75,20 +95,50 @@ export function registerSlideEditing(
       const base = Deck.parse(
         JSON.parse((await get(baseRow.object_key)).toString()),
       );
-      if (JSON.stringify(base) === serialized)
+      if (JSON.stringify(base) === serialized && !b.nativeImages.length)
         throw new InputError("内容没有变化，无需保存");
       if (baseRow.native_pptx_key) {
+        const replacements = [];
+        for (const [index, replacement] of b.nativeImages.entries()) {
+          const slideIndex = base.slides.findIndex(
+            (item) => item.id === replacement.slideId,
+          );
+          if (slideIndex < 0)
+            throw new InputError("所选图片所在页面已不存在");
+          const pictureIndex = Number(
+            replacement.field.slice(replacement.field.indexOf(".") + 1),
+          );
+          const attachment = (
+            await q(
+              "SELECT id,name,mime,object_key FROM attachments WHERE id=$1 AND project_id=$2 AND status='ready' AND mime LIKE 'image/%'",
+              [replacement.attachmentId, p.id],
+            )
+          ).rows[0];
+          if (!attachment)
+            throw new InputError("替换图片不属于当前项目或尚未就绪");
+          replacements.push({
+            slideIndex,
+            pictureIndex,
+            name: String(attachment.name || `replacement-${index + 1}.png`),
+            bytes: await get(attachment.object_key),
+          });
+        }
         const nativeEdit = await editNativePptx(
           await get(baseRow.native_pptx_key),
           base,
           checked.artifact as DeckData,
           process.env.DATA_DIR || ".data",
+          replacements,
         );
         const key = `versions/${p.id}/${b.submissionId}.json`,
           pptxKey = `versions/${p.id}/${b.submissionId}.pptx`,
           previewKeys = nativeEdit.native.previews.map(
             (_, index) =>
               `native-previews/${p.id}/${b.submissionId}/${index}.png`,
+          ),
+          backgroundKeys = nativeEdit.native.backgrounds.map(
+            (_, index) =>
+              `native-backgrounds/${p.id}/${b.submissionId}/${index}.png`,
           );
         await Promise.all([
           put(key, serialized, "application/json"),
@@ -100,15 +150,18 @@ export function registerSlideEditing(
           ...nativeEdit.native.previews.map((bytes, index) =>
             put(previewKeys[index], bytes, "image/png"),
           ),
+          ...nativeEdit.native.backgrounds.map((bytes, index) =>
+            put(backgroundKeys[index], bytes, "image/png"),
+          ),
         ]);
         await q(
-          "INSERT INTO versions(id,project_id,parent_id,object_key,hash,checks,title,native_pptx_key,native_preview_keys) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+          "INSERT INTO versions(id,project_id,parent_id,object_key,hash,checks,title,native_pptx_key,native_preview_keys,native_background_keys) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
           [
             b.submissionId,
             p.id,
             b.baseVersion,
             key,
-            hash(serialized),
+            persistedHash,
             JSON.stringify(
               bindValidationReport(
                 [
@@ -130,6 +183,7 @@ export function registerSlideEditing(
             checked.artifact.title,
             pptxKey,
             JSON.stringify(previewKeys),
+            JSON.stringify(backgroundKeys),
           ],
         );
         await q(
@@ -138,7 +192,13 @@ export function registerSlideEditing(
         );
         await q(
           "INSERT INTO messages(id,project_id,role,content) VALUES($1,$2,'assistant',$3)",
-          [id(), p.id, "原生PPTX字段修改已保存为新版本（未调用模型）。"],
+          [
+            id(),
+            p.id,
+            b.nativeImages.length
+              ? "原生PPTX文字/图片修改已保存为新版本（未调用模型）。"
+              : "原生PPTX字段修改已保存为新版本（未调用模型）。",
+          ],
         );
         return { version: b.submissionId };
       }
