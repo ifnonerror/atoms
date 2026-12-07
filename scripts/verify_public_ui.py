@@ -629,6 +629,66 @@ def run_ppt_download_case(
     }
 
 
+def run_acceptance_report_case(
+    browser: Any,
+    app_url: str,
+    project_id: str,
+    cookie: str,
+    output_dir: Path,
+) -> dict[str, Any]:
+    context = browser.new_context(
+        viewport={"width": 1440, "height": 1000},
+        accept_downloads=True,
+    )
+    context.add_cookies(
+        [{"name": "atoms_session", "value": cookie, "url": app_url}]
+    )
+    page = context.new_page()
+    errors: list[str] = []
+    page.on(
+        "console",
+        lambda message: errors.append(f"console:{message.type}:{message.text}")
+        if message.type == "error"
+        else None,
+    )
+    page.on("pageerror", lambda error: errors.append(f"pageerror:{error}"))
+    open_project(page, app_url, project_id)
+    page.locator("#tab-checks").click()
+    download_button = page.get_by_role(
+        "button", name=re.compile(r"导出交付验收报告")
+    )
+    download_button.wait_for(state="visible", timeout=15000)
+    with page.expect_download(timeout=30000) as download_info:
+        download_button.click()
+    download = download_info.value
+    path = output_dir / "acceptance-report.md"
+    download.save_as(path)
+    text = path.read_text(encoding="utf-8")
+    assert "# Forma 交付验收报告" in text
+    assert project_id in text
+    assert "## 验收结论" in text
+    assert "## 检查明细" in text
+    assert "## 产物与证据" in text
+    page.get_by_text(re.compile(r"验收报告已下载")).wait_for(
+        state="visible", timeout=10000
+    )
+    page.screenshot(
+        path=str(output_dir / "acceptance-report.png"),
+        full_page=True,
+    )
+    assert_clean_console(errors, "acceptance-report")
+    context.close()
+    return {
+        "scenario": "acceptance-report",
+        "projectId": project_id,
+        "filename": download.suggested_filename,
+        "bytes": path.stat().st_size,
+        "containsVersion": True,
+        "containsChecks": True,
+        "consoleErrors": errors,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -642,6 +702,7 @@ def main() -> None:
     parser.add_argument("--expect-provider-error", action="store_true")
     parser.add_argument("--verify-theme-removed", action="store_true")
     parser.add_argument("--verify-ppt-download", action="store_true")
+    parser.add_argument("--verify-acceptance-report", action="store_true")
     parser.add_argument("--project-id")
     parser.add_argument("--cookie")
     parser.add_argument("--output", default=".data/python-ui-acceptance")
@@ -663,7 +724,21 @@ def main() -> None:
             first_page = None
             first_case = None
             try:
-                if args.verify_ppt_download:
+                if args.verify_acceptance_report:
+                    if not args.project_id or not args.cookie:
+                        raise AssertionError(
+                            "--verify-acceptance-report requires --project-id and --cookie"
+                        )
+                    results.append(
+                        run_acceptance_report_case(
+                            browser,
+                            args.url,
+                            args.project_id,
+                            args.cookie,
+                            output_dir,
+                        )
+                    )
+                elif args.verify_ppt_download:
                     if not args.project_id or not args.cookie:
                         raise AssertionError(
                             "--verify-ppt-download requires --project-id and --cookie"

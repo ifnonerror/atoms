@@ -1180,6 +1180,31 @@ header {
   padding: 15px 0;
   font-size: 12px;
 }
+.checks-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 6px 0 2px;
+}
+.checks-heading h2,
+.checks-heading p {
+  margin-bottom: 4px;
+}
+.checks-heading button {
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #514772;
+  color: #f4f0ff;
+  font-size: 11px;
+}
+.checks-description {
+  color: #aaa4bd;
+  font-size: 11px;
+  line-height: 1.7;
+  padding-bottom: 8px;
+}
 .checks section small {
   display: block;
   font-size: 10px;

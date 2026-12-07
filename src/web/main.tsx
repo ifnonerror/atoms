@@ -6,6 +6,10 @@ import { RecentProjects } from "./recent-projects.js";
 import { mergeExportJob, type ExportJob } from "./export-state.js";
 import { retryDraft } from "./retry-draft.js";
 import { activeRunId, projectSaveLabel } from "./run-state.js";
+import {
+  acceptanceReportFilename,
+  buildAcceptanceReport,
+} from "./acceptance-report.js";
 import { WebPreview } from "./web-preview.js";
 import { CodePanel } from "./code-panel.js";
 import {
@@ -428,6 +432,22 @@ function App() {
     } catch (e) {
       setError((e as Error).message);
     }
+  };
+  const downloadAcceptance = () => {
+    const report = buildAcceptanceReport(current);
+    const url = URL.createObjectURL(
+      new Blob([report.markdown], { type: "text/markdown;charset=utf-8" }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = acceptanceReportFilename(current);
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setNotice(
+      `验收报告已下载：${report.decision}。通过 ${report.passed} 项，失败 ${report.failed} 项，未执行 ${report.notRun} 项。`,
+    );
   };
   const changeTab = (next: ResultTab) => {
     if (slideDirty && next !== "preview") {
@@ -957,8 +977,19 @@ function App() {
                   )
                 ) : tab === "checks" ? (
                   <div className="checks">
-                    <h2>当前版本检查记录</h2>
-                    <p>仅显示实际执行的检查，不代表全部功能已验证。</p>
+                    <div className="checks-heading">
+                      <div>
+                        <h2>当前版本检查记录</h2>
+                        <p>仅显示实际执行的检查，不代表全部功能已验证。</p>
+                      </div>
+                      <button onClick={downloadAcceptance}>
+                        ↓ 导出交付验收报告
+                      </button>
+                    </div>
+                    <p className="checks-description">
+                      报告会汇总当前版本的检查状态、浏览器截图、研究来源和 PPTX
+                      交付证据，便于归档和复核。
+                    </p>
                     {current.checks.map((c: any) => (
                       <div key={c.scope}>
                         <span>{c.status === "passed" ? "✓" : "○"}</span>

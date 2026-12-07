@@ -94,7 +94,7 @@ npm run verify:research -- "OpenAI official website documentation"
 npx tsx scripts/export-fixture.ts
 ```
 
-**168 tests pass, zero failed/skipped** on the current Windows source, including real headless Chromium checks for form persistence/reload, playable-game controls, disabled-control selection, visible storage failure, DSH correction/cancellation, DSH turn-stopping completion guards, Ark Responses translation, provider-quota error state, general structured web recovery, binary read recovery, source-image evidence, Deep Research persistence/UI/SSRF handling, ownership, fencing, uploads and editable exports. Fixture tests are not called real AI evidence.
+**170 tests pass, zero failed/skipped** on the current Windows source, including real headless Chromium checks for form persistence/reload, playable-game controls, disabled-control selection, visible storage failure, versioned acceptance reports, DSH correction/cancellation, DSH turn-stopping completion guards, Ark Responses translation, provider-quota error state, general structured web recovery, binary read recovery, source-image evidence, Deep Research persistence/UI/SSRF handling, ownership, fencing, uploads and editable exports. Fixture tests are not called real AI evidence.
 
 Real-provider samples cover web creation/edit, source save/download, Docker command execution, game start/pause/refresh, direct 3-page PPTX generation, direct field edit and editable PPTX export/reopen. These bounded samples **do not establish arbitrary-app correctness or professional output quality**. Details are recorded in [Agent sandbox architecture](docs/agent-sandbox-architecture.md), [verification](docs/verification.md) and [billable acceptance](docs/live-acceptance.md).
 

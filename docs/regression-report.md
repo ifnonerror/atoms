@@ -14,27 +14,28 @@ Date: 2026-12-06
 
 ## Results
 
-| Gate                                               | Result                                     |
-| -------------------------------------------------- | ------------------------------------------ |
-| `npm test`                                         | 168 passed, 0 failed, 0 skipped            |
-| `npm run build`                                    | passed                                     |
-| Public health/workbench/preview, 5 rounds          | 15/15 HTTP 200                             |
-| Existing-project browser regression, 3 rounds      | 3/3 passed                                 |
-| Generated button interaction                       | changed visibly                            |
-| Reload persistence                                 | restored prior click count                 |
-| Source text endpoint                               | returned editable `app.js`                 |
-| Source ZIP endpoint                                | HTTP 200, 10,130 bytes in the sampled run  |
-| Code/checks views                                  | both opened without browser errors         |
-| Desktop horizontal overflow                        | 0 px                                       |
-| 390px horizontal overflow                          | 0 px                                       |
-| Fresh visitor project count                        | 0                                          |
-| Foreign project detail                             | rejected                                   |
-| Deep Research query `DeepSeek API documentation`   | complete; 8 evidence items                 |
-| Provider failure UI                                | HTTP 429 shown, stale busy state absent    |
-| Browser console errors in completed web-app checks | none                                       |
-| Existing native PPTX export                        | 5 slides, editable text, 34,069 bytes      |
-| Native slide previews                              | 5 non-empty PNG renders                    |
-| PPTX button download                               | browser download saved and reopened as ZIP |
+| Gate                                               | Result                                      |
+| -------------------------------------------------- | ------------------------------------------- |
+| `npm test`                                         | 170 passed, 0 failed, 0 skipped             |
+| `npm run build`                                    | passed                                      |
+| Public health/workbench/preview, 5 rounds          | 15/15 HTTP 200                              |
+| Existing-project browser regression, 3 rounds      | 3/3 passed                                  |
+| Generated button interaction                       | changed visibly                             |
+| Reload persistence                                 | restored prior click count                  |
+| Source text endpoint                               | returned editable `app.js`                  |
+| Source ZIP endpoint                                | HTTP 200, 10,130 bytes in the sampled run   |
+| Code/checks views                                  | both opened without browser errors          |
+| Desktop horizontal overflow                        | 0 px                                        |
+| 390px horizontal overflow                          | 0 px                                        |
+| Fresh visitor project count                        | 0                                           |
+| Foreign project detail                             | rejected                                    |
+| Deep Research query `DeepSeek API documentation`   | complete; 8 evidence items                  |
+| Provider failure UI                                | HTTP 429 shown, stale busy state absent     |
+| Browser console errors in completed web-app checks | none                                        |
+| Existing native PPTX export                        | 5 slides, editable text, 34,069 bytes       |
+| Native slide previews                              | 5 non-empty PNG renders                     |
+| PPTX button download                               | browser download saved and reopened as ZIP  |
+| Versioned acceptance report                        | Markdown downloaded and verified in browser |
 
 ## Defects found and fixed
 
@@ -55,6 +56,13 @@ Date: 2026-12-06
    the bottom of the result area, which appeared unresponsive. A ready native
    export now starts downloading from the same click and shows a short success
    notice. The persistent export-status bar was removed.
+
+## Added extension
+
+The checks view can export a version-pinned Markdown acceptance report. It
+combines recorded check results, browser evidence counts, research sources and
+PPTX delivery information in one auditable artifact. The report identifies its
+version and keeps visual, factual and Office-compatibility limitations explicit.
 
 ## Provider state after regression
 
