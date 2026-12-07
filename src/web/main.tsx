@@ -7,8 +7,6 @@ import { RecentProjects } from "./recent-projects.js";
 import { mergeExportJob, type ExportJob } from "./export-state.js";
 import { retryDraft } from "./retry-draft.js";
 import { activeRunId, projectSaveLabel } from "./run-state.js";
-import type { ThemeIdValue } from "../themes.js";
-import { ThemePicker } from "./theme-picker.js";
 import { WebPreview } from "./web-preview.js";
 import { CodePanel } from "./code-panel.js";
 import {
@@ -49,7 +47,6 @@ function App() {
     [projects, setProjects] = useState<any[]>([]),
     [current, setCurrent] = useState<any>(null),
     [kind, setKind] = useState<Kind>("web_app"),
-    [themeId, setThemeId] = useState<ThemeIdValue | "">(""),
     [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("create"),
     [researchMaxSources, setResearchMaxSources] = useState(6),
     [prompt, setPrompt] = useState(""),
@@ -215,7 +212,6 @@ function App() {
     setSlide(0);
     setSlideSelection(null);
     setTab("preview");
-    setThemeId("");
     setWorkspaceMode("create");
     setResearchMaxSources(6);
     setRetryTarget(null);
@@ -231,7 +227,6 @@ function App() {
     setBusy(true);
     setCurrent(null);
     setRetryTarget(null);
-    setThemeId("");
     setWorkspaceMode("create");
     setResearchMaxSources(6);
     setError("");
@@ -271,7 +266,6 @@ function App() {
     }
     const sentPrompt = prompt;
     const sentAttachments = [...selected];
-    const sentTheme = themeId;
     const sentMode = workspaceMode;
     const sentResearchMaxSources = researchMaxSources;
     const sentRetry = retryTarget;
@@ -295,7 +289,6 @@ function App() {
         ...(sentRetry && sentRetry.projectId === p.id
           ? { retryOf: sentRetry.runId }
           : {}),
-        ...(p.kind === "slides" && sentTheme ? { themeId: sentTheme } : {}),
         ...(p.kind === "slides" && sentSlideTargets.length
           ? { slideTargets: sentSlideTargets }
           : {}),
@@ -580,8 +573,6 @@ function App() {
                 selected,
                 attachments,
                 setSelected,
-                themeId,
-                setThemeId,
                 workspaceMode,
                 setWorkspaceMode,
                 researchMaxSources,
@@ -762,7 +753,6 @@ function App() {
                             setPrompt(draft.prompt);
                             setSelected(draft.attachments);
                             selectedRef.current = draft.attachments;
-                            setThemeId(draft.themeId);
                             setWorkspaceMode(
                               draft.mode === "deep_research" ||
                                 draft.research?.enabled
@@ -825,8 +815,6 @@ function App() {
                   selected,
                   attachments,
                   setSelected,
-                  themeId,
-                  setThemeId,
                   workspaceMode,
                   setWorkspaceMode,
                   researchMaxSources,
@@ -1111,8 +1099,6 @@ function Composer({
   selected,
   attachments,
   setSelected,
-  themeId,
-  setThemeId,
   workspaceMode,
   setWorkspaceMode,
   researchMaxSources,
@@ -1252,13 +1238,6 @@ function Composer({
         disabled={busy || !!running}
         onRetry={retryAttachment}
       />
-      {kind === "slides" && (
-        <ThemePicker
-          value={themeId}
-          disabled={busy || !!running}
-          onChange={setThemeId}
-        />
-      )}
       <div className="composer-tools">
         <input
           ref={uploadRef}

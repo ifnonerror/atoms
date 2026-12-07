@@ -32,6 +32,8 @@ Date: 2026-12-06
 | Deep Research query `DeepSeek API documentation`   | complete; 8 evidence items                |
 | Provider failure UI                                | HTTP 429 shown, stale busy state absent   |
 | Browser console errors in completed web-app checks | none                                      |
+| Existing native PPTX export                        | 5 slides, editable text, 34,069 bytes     |
+| Native slide previews                              | 5 non-empty PNG renders                   |
 
 ## Defects found and fixed
 
@@ -45,6 +47,9 @@ Date: 2026-12-06
    now distinguishes running, saved, failed and never-generated states.
 4. The public browser harness called the source endpoint without its required
    `path` query. The harness now tests both source text and full ZIP download.
+5. The shallow three-color “演示主题” selector was removed from the product
+   surface. Uploaded template themes and legacy stored decks remain compatible,
+   but the UI no longer presents the presets as a template system.
 
 ## Provider state after regression
 

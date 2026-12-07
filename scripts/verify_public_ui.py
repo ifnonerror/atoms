@@ -514,6 +514,56 @@ def run_provider_error_case(
     }
 
 
+def run_theme_removed_case(
+    browser: Any,
+    app_url: str,
+    output_dir: Path,
+) -> dict[str, Any]:
+    context = browser.new_context(viewport={"width": 1440, "height": 1000})
+    page = context.new_page()
+    errors: list[str] = []
+    page.on(
+        "console",
+        lambda message: errors.append(f"console:{message.type}:{message.text}")
+        if message.type == "error"
+        else None,
+    )
+    page.on("pageerror", lambda error: errors.append(f"pageerror:{error}"))
+    page.goto(app_url, wait_until="networkidle", timeout=60000)
+    project = page.evaluate(
+        """async () => {
+          const response = await fetch('/api/projects', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ kind: 'slides', title: '主题控件回归' }),
+          });
+          const body = await response.json();
+          if (!response.ok) throw new Error(JSON.stringify(body));
+          return body;
+        }"""
+    )
+    page.goto(
+        f"{app_url}/?project={project['id']}",
+        wait_until="networkidle",
+        timeout=60000,
+    )
+    assert page.get_by_label("演示主题").count() == 0
+    assert page.get_by_text("演示主题", exact=True).count() == 0
+    assert page.get_by_text("保持当前 / 自动选择", exact=True).count() == 0
+    page.screenshot(
+        path=str(output_dir / "theme-selector-removed.png"),
+        full_page=True,
+    )
+    assert_clean_console(errors, "theme-selector-removed")
+    context.close()
+    return {
+        "scenario": "theme-selector-removed",
+        "projectId": project["id"],
+        "selectorCount": 0,
+        "consoleErrors": errors,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -525,6 +575,7 @@ def main() -> None:
     parser.add_argument("--snake", action="store_true")
     parser.add_argument("--no-edit", action="store_true")
     parser.add_argument("--expect-provider-error", action="store_true")
+    parser.add_argument("--verify-theme-removed", action="store_true")
     parser.add_argument("--project-id")
     parser.add_argument("--cookie")
     parser.add_argument("--output", default=".data/python-ui-acceptance")
@@ -546,7 +597,15 @@ def main() -> None:
             first_page = None
             first_case = None
             try:
-                if args.expect_provider_error:
+                if args.verify_theme_removed:
+                    results.append(
+                        run_theme_removed_case(
+                            browser,
+                            args.url,
+                            output_dir,
+                        )
+                    )
+                elif args.expect_provider_error:
                     results.append(
                         run_provider_error_case(
                             browser,
