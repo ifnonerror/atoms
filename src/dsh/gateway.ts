@@ -28,6 +28,7 @@ export async function startDshGateway(options: {
   key: string;
   reserve?: typeof reserveAgentCall;
   onRequest?: (ordinal: number) => Promise<void>;
+  callLimit?: number;
 }) {
   const token = randomBytes(32).toString("hex");
   let calls = 0,
@@ -56,7 +57,12 @@ export async function startDshGateway(options: {
       return;
     }
     const release = await acquire();
-    const callLimit = modelCallLimit();
+    const configuredLimit = modelCallLimit();
+    const callLimit = options.callLimit
+      ? configuredLimit > 0
+        ? Math.min(options.callLimit, configuredLimit)
+        : options.callLimit
+      : configuredLimit;
     if (
       failed ||
       options.signal.aborted ||

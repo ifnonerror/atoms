@@ -219,6 +219,7 @@ export const dshWorkflow: WorkflowStrategy = {
         key,
         baseURL:
           process.env.MODEL_BASE_URL || "https://api.deepseek.com/anthropic",
+        callLimit: webWorkspace ? 20 : undefined,
         onRequest: async (n) => {
           signal.throwIfAborted();
           await c.transition(
@@ -350,7 +351,9 @@ export const dshWorkflow: WorkflowStrategy = {
                   type: "text",
                   text:
                     'Read task.md and research.json when present. Build the complete web app or browser game directly in project/. Prefer plain HTML/CSS/JS. If needed, install explicit packages only with workspace_install and build with workspace_build; the final entry must be project/dist/index.html or project/index.html with relative assets. Persist user data through await window.projectData.get/set/remove; do not use localStorage, cookies, fetch, or external assets. Validate JavaScript only with workspace_run node args ["--check","project/app.js"]; never execute DOM/browser code in Node and never launch a browser yourself. Call workspace_submit only after the files exist and the primary interaction is implemented; the host will run browser, interaction, reload and mobile checks and return actionable diagnostics if repairs are needed.' +
-                    (groundedPrompt ? `\n\n${groundedPrompt}` : ""),
+                    (groundedPrompt
+                      ? `\n\nFor a research report, keep the implementation compact: one responsive reading page with its comparison table and at most a small built-in filter. Do not repeatedly rewrite the same files; submit once the report and its primary interaction are complete.\n\n${groundedPrompt}`
+                      : ""),
                 },
                 ...blocks,
               ]
@@ -584,6 +587,8 @@ export const dshWorkflow: WorkflowStrategy = {
             });
             result = await harness.run(content);
             signal.throwIfAborted();
+            qa = await browserCheck(webWorkspace.directory, c.input.prompt);
+            if (qa.ok) break;
             if (result.finishReason === "max-tokens")
               throw Error(
                 "模型响应被供应商截断，未完成浏览器自检修复；上一可用版本已保留。",
@@ -592,7 +597,6 @@ export const dshWorkflow: WorkflowStrategy = {
               throw Error(
                 `浏览器自检修复未完成${result.finalResponse ? `: ${result.finalResponse.slice(0, 1000)}` : ""}`,
               );
-            qa = await browserCheck(webWorkspace.directory, c.input.prompt);
           }
           if (!qa.ok)
             throw Error(
