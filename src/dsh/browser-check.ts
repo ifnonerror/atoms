@@ -83,6 +83,31 @@ async function installProjectData(page: Page) {
   await page.addInitScript(projectDataInitScript);
 }
 
+async function waitForRenderedPage(page: Page) {
+  await page.locator("body").waitFor({ state: "visible", timeout: 10000 });
+  // Generated apps may keep polling, stream responses, or hold a request open.
+  // "networkidle" would then time out even though the page is usable, so wait
+  // for DOM readiness and actual rendered content instead of network silence.
+  await page
+    .waitForFunction(
+      () => (document.body?.innerText || "").trim().length >= 5,
+      undefined,
+      { timeout: 5000 },
+    )
+    .catch(() => undefined);
+  await page.waitForTimeout(350);
+}
+
+async function navigateForCheck(page: Page, url: string) {
+  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
+  await waitForRenderedPage(page);
+}
+
+async function reloadForCheck(page: Page) {
+  await page.reload({ waitUntil: "domcontentloaded", timeout: 30000 });
+  await waitForRenderedPage(page);
+}
+
 function collectPageErrors(page: Page, errors: string[]) {
   page.on("console", (message) => {
     if (message.type() !== "error") return;
@@ -195,7 +220,7 @@ async function testPrimaryJourney(
     }
   }
 
-  await page.reload({ waitUntil: "networkidle", timeout: 30000 });
+  await reloadForCheck(page);
   const afterReload = await page.locator("body").innerText();
   result.interactions.persistedAfterReload = afterReload.includes(token);
   if (!result.interactions.persistedAfterReload)
@@ -222,7 +247,7 @@ async function mobileLayoutCheck(
   await installProjectData(page);
   try {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(url, { waitUntil: "networkidle", timeout: 30000 });
+    await navigateForCheck(page, url);
     result.interactions.mobileHorizontalOverflowPx = await page.evaluate(() =>
       Math.max(
         0,
@@ -334,7 +359,7 @@ export async function browserCheck(
   try {
     const page = await context.newPage();
     collectPageErrors(page, errors);
-    await page.goto(url, { waitUntil: "networkidle", timeout: 30000 });
+    await navigateForCheck(page, url);
     result.text = (await page.locator("body").innerText()).slice(0, 20000);
     if (result.text.trim().length < 5)
       addError(errors, "页面没有可读内容，可能未完成渲染。");
