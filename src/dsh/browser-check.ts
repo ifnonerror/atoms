@@ -79,6 +79,19 @@ function addError(errors: string[], message: string) {
   if (clean && !errors.includes(clean)) errors.push(clean);
 }
 
+function browserFailureMessage(error: unknown) {
+  const detail =
+    error instanceof Error ? error.message : String(error || "unknown error");
+  if (
+    /locator\('body'\)|waiting for navigation|navigated to|navigating to|page\.goto.*Timeout/i.test(
+      detail,
+    )
+  ) {
+    return `页面在加载时反复跳转或刷新，DOM 始终没有稳定下来。请移除 meta refresh、location.reload、location.replace 或其他无条件重定向，并确保入口页只加载一次。Playwright 原始诊断：${detail.slice(0, 800)}`;
+  }
+  return `浏览器验收执行异常：${detail.slice(0, 1000)}`;
+}
+
 async function installProjectData(page: Page) {
   await page.addInitScript(projectDataInitScript);
 }
@@ -356,8 +369,9 @@ export async function browserCheck(
       mobileHorizontalOverflowPx: null,
     },
   };
+  let page: Page | undefined;
   try {
-    const page = await context.newPage();
+    page = await context.newPage();
     collectPageErrors(page, errors);
     await navigateForCheck(page, url);
     result.text = (await page.locator("body").innerText()).slice(0, 20000);
@@ -382,6 +396,21 @@ export async function browserCheck(
       );
     await mobileLayoutCheck(context, url, result);
     result.ok = errors.length === 0;
+    return result;
+  } catch (error) {
+    addError(errors, browserFailureMessage(error));
+    if (page) {
+      try {
+        result.screenshot = await page.screenshot({
+          fullPage: true,
+          timeout: 5000,
+        });
+      } catch {
+        // Navigation loops can prevent a stable screenshot. The textual
+        // diagnostics still let the Agent repair the generated files.
+      }
+    }
+    result.ok = false;
     return result;
   } finally {
     await context.close();

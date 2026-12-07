@@ -565,14 +565,14 @@ export const dshWorkflow: WorkflowStrategy = {
           );
           let qa = await browserCheck(webWorkspace.directory, c.input.prompt);
           for (let repair = 0; !qa.ok && repair < 2; repair++) {
-            const content: SdkPromptContentBlock[] = [
-              {
+            const content: SdkPromptContentBlock[] = [];
+            if (qa.screenshot.length)
+              content.push({
                 type: "image",
                 data: Buffer.from(qa.screenshot).toString("base64"),
                 mimeType: "image/png",
-              },
-            ];
-            if (qa.mobileScreenshot)
+              });
+            if (qa.mobileScreenshot?.length)
               content.push({
                 type: "image",
                 data: Buffer.from(qa.mobileScreenshot).toString("base64"),
