@@ -27,13 +27,15 @@ const types: Record<string, string> = {
 const projectDataInitScript = `(() => {
   const request = (method, key, value) =>
     window.__formaQaProjectData({ method, key, value });
+  const bridge = Object.freeze({
+    get: (key) => request("get", key),
+    set: (key, value) => request("set", key, value),
+    remove: (key) => request("remove", key)
+  });
   Object.defineProperty(window, "projectData", {
-    value: Object.freeze({
-      get: (key) => request("get", key),
-      set: (key, value) => request("set", key, value),
-      remove: (key) => request("remove", key)
-    }),
-    writable: false
+    get: () => bridge,
+    set: () => undefined,
+    configurable: false
   });
 })();`;
 
@@ -154,7 +156,7 @@ async function testPrimaryJourney(
 ) {
   const input = page
     .locator(
-      'input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]), textarea',
+      'input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="tel"], input[type="password"], textarea',
     )
     .first();
   result.interactions.primaryInputFound =
@@ -236,11 +238,19 @@ async function testPrimaryJourney(
   await reloadForCheck(page);
   const afterReload = await page.locator("body").innerText();
   result.interactions.persistedAfterReload = afterReload.includes(token);
-  if (!result.interactions.persistedAfterReload)
-    addError(
-      result.errors,
-      `刷新恢复失败：提交的“${token}”在刷新后消失。请通过 projectData 持久化并在启动时恢复。`,
-    );
+  if (!result.interactions.persistedAfterReload) {
+    const message = `刷新恢复失败：提交的“${token}”在刷新后消失。请通过 projectData 持久化并在启动时恢复。`;
+    if (
+      /(持久|保存数据|刷新.{0,8}(保留|恢复)|最高分|待办|任务清单|todo|projectData)/i.test(
+        prompt,
+      )
+    )
+      addError(result.errors, message);
+    else
+      result.warnings.push(
+        "刷新后临时输入状态未保留；本次需求未明确要求持久化，因此不作为失败。",
+      );
+  }
 
   if (
     /(待办|任务|todo|清单|新增|添加)/i.test(prompt) &&
