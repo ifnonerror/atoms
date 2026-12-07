@@ -831,6 +831,15 @@ header {
   padding: 0;
   color: #d8b4a0;
 }
+.toast.success {
+  bottom: 82px;
+  background: #17392d;
+  border-color: #3c8b69;
+  color: #d8ffeb;
+}
+.toast.success button {
+  color: #9ed9bd;
+}
 .history-panel {
   position: absolute;
   right: 0;

@@ -34,6 +34,7 @@ Date: 2026-12-06
 | Browser console errors in completed web-app checks | none                                      |
 | Existing native PPTX export                        | 5 slides, editable text, 34,069 bytes     |
 | Native slide previews                              | 5 non-empty PNG renders                   |
+| PPTX button download                               | browser download saved and reopened as ZIP |
 
 ## Defects found and fixed
 
@@ -50,6 +51,10 @@ Date: 2026-12-06
 5. The shallow three-color “演示主题” selector was removed from the product
    surface. Uploaded template themes and legacy stored decks remain compatible,
    but the UI no longer presents the presets as a template system.
+6. Clicking “导出 PPTX” only created an export job and exposed a small link at
+   the bottom of the result area, which appeared unresponsive. A ready native
+   export now starts downloading from the same click, shows an explicit success
+   notice, and keeps the download link as a fallback.
 
 ## Provider state after regression
 

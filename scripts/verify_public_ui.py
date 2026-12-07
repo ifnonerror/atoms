@@ -6,6 +6,7 @@ import argparse
 import json
 import re
 import time
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -564,6 +565,69 @@ def run_theme_removed_case(
     }
 
 
+def run_ppt_download_case(
+    browser: Any,
+    app_url: str,
+    project_id: str,
+    cookie: str,
+    output_dir: Path,
+) -> dict[str, Any]:
+    context = browser.new_context(
+        viewport={"width": 1440, "height": 1000},
+        accept_downloads=True,
+    )
+    context.add_cookies(
+        [{"name": "atoms_session", "value": cookie, "url": app_url}]
+    )
+    page = context.new_page()
+    errors: list[str] = []
+    page.on(
+        "console",
+        lambda message: errors.append(f"console:{message.type}:{message.text}")
+        if message.type == "error"
+        else None,
+    )
+    page.on("pageerror", lambda error: errors.append(f"pageerror:{error}"))
+    page.goto(
+        f"{app_url}/?project={project_id}",
+        wait_until="networkidle",
+        timeout=60000,
+    )
+    page.locator(".slide-editor").wait_for(state="visible", timeout=30000)
+    export_button = page.get_by_role("button", name=re.compile(r"导出 PPTX"))
+    export_button.wait_for(state="visible", timeout=15000)
+    with page.expect_download(timeout=30000) as download_info:
+        export_button.click()
+    download = download_info.value
+    path = output_dir / "downloaded-export.pptx"
+    download.save_as(path)
+    assert path.exists() and path.stat().st_size > 1000
+    with zipfile.ZipFile(path) as package:
+        slide_names = sorted(
+            name
+            for name in package.namelist()
+            if re.fullmatch(r"ppt/slides/slide\d+\.xml", name)
+        )
+    assert slide_names, "downloaded file is not a PPTX package"
+    page.get_by_text(re.compile(r"PPTX 已生成，下载已开始")).wait_for(
+        state="visible", timeout=10000
+    )
+    page.screenshot(
+        path=str(output_dir / "ppt-downloaded.png"),
+        full_page=True,
+    )
+    assert_clean_console(errors, "ppt-download")
+    context.close()
+    return {
+        "scenario": "ppt-download",
+        "projectId": project_id,
+        "filename": download.suggested_filename,
+        "bytes": path.stat().st_size,
+        "slides": len(slide_names),
+        "consoleErrors": errors,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -576,6 +640,7 @@ def main() -> None:
     parser.add_argument("--no-edit", action="store_true")
     parser.add_argument("--expect-provider-error", action="store_true")
     parser.add_argument("--verify-theme-removed", action="store_true")
+    parser.add_argument("--verify-ppt-download", action="store_true")
     parser.add_argument("--project-id")
     parser.add_argument("--cookie")
     parser.add_argument("--output", default=".data/python-ui-acceptance")
@@ -597,7 +662,21 @@ def main() -> None:
             first_page = None
             first_case = None
             try:
-                if args.verify_theme_removed:
+                if args.verify_ppt_download:
+                    if not args.project_id or not args.cookie:
+                        raise AssertionError(
+                            "--verify-ppt-download requires --project-id and --cookie"
+                        )
+                    results.append(
+                        run_ppt_download_case(
+                            browser,
+                            args.url,
+                            args.project_id,
+                            args.cookie,
+                            output_dir,
+                        )
+                    )
+                elif args.verify_theme_removed:
                     results.append(
                         run_theme_removed_case(
                             browser,

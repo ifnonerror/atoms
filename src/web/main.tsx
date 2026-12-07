@@ -56,6 +56,7 @@ function App() {
     } | null>(null),
     [selected, setSelected] = useState<string[]>([]),
     [error, setError] = useState(""),
+    [notice, setNotice] = useState(""),
     [slideDirty, setSlideDirty] = useState(false),
     [config, setConfig] = useState<any>(null),
     [busy, setBusy] = useState(false),
@@ -205,6 +206,7 @@ function App() {
     selectedRef.current = [];
     setPrompt("");
     setError("");
+    setNotice("");
     setExportJob(null);
     setHistory(false);
     setEvents([]);
@@ -230,6 +232,7 @@ function App() {
     setWorkspaceMode("create");
     setResearchMaxSources(6);
     setError("");
+    setNotice("");
     setPrompt("");
     setSelected([]);
     setTab("preview");
@@ -374,6 +377,7 @@ function App() {
       return;
     }
     setError("");
+    setNotice("");
     const pid = current.id;
     try {
       const job = await api(
@@ -381,8 +385,22 @@ function App() {
         "POST",
         {},
       );
-      if (active.current === pid)
+      if (active.current === pid) {
         setExportJob((prev) => mergeExportJob(prev, job));
+        if (job.status === "succeeded") {
+          const link = document.createElement("a");
+          link.href = "/api/exports/" + job.id + "/download";
+          link.download = `presentation-${job.version_id.slice(0, 8)}.pptx`;
+          document.body.append(link);
+          link.click();
+          link.remove();
+          setNotice(
+            "PPTX 已生成，下载已开始；若浏览器拦截下载，请点击结果区底部的“下载文件”。",
+          );
+        } else {
+          setNotice("正在生成可编辑 PPTX，完成后会显示下载入口。");
+        }
+      }
     } catch (e) {
       if (active.current === pid) setError((e as Error).message);
     }
@@ -1056,6 +1074,13 @@ function App() {
             <span>!</span>
             {error}
             <button onClick={() => setError("")}>×</button>
+          </div>
+        )}
+        {notice && (
+          <div className="toast success" role="status">
+            <span>✓</span>
+            {notice}
+            <button onClick={() => setNotice("")}>×</button>
           </div>
         )}
         {history && current && (
