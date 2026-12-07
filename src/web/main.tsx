@@ -1,7 +1,6 @@
 import { handleComposerKey } from "./composer-key.js";
 import { requestApi as api } from "./api.js";
 import { WorkspaceBoot, loadWorkspace } from "./workspace-boot.js";
-import { ExportWarnings } from "./export-warnings.js";
 import { nextResultTab, type ResultTab } from "./result-tabs.js";
 import { RecentProjects } from "./recent-projects.js";
 import { mergeExportJob, type ExportJob } from "./export-state.js";
@@ -72,6 +71,7 @@ function App() {
     [events, setEvents] = useState<any[]>([]);
   const uploadRef = useRef<HTMLInputElement>(null),
     active = useRef<string | null>(null),
+    pendingPptDownload = useRef<string | null>(null),
     selectedRef = useRef<string[]>([]),
     submission = useRef<{ signature: string; key: string } | null>(null);
   selectedRef.current = selected;
@@ -174,6 +174,16 @@ function App() {
     };
   }, [exportJob?.id, exportJob?.status]);
   useEffect(() => {
+    if (
+      exportJob?.status !== "succeeded" ||
+      pendingPptDownload.current !== exportJob.id
+    )
+      return;
+    pendingPptDownload.current = null;
+    downloadPptx(exportJob);
+    setNotice("PPTX 已生成并开始下载；若浏览器拦截，请再次点击“导出 PPTX”。");
+  }, [exportJob?.id, exportJob?.status]);
+  useEffect(() => {
     const count =
       current?.artifact?.kind === "slides" ? current.artifact.slides.length : 0;
     setSlide((index) => Math.max(0, Math.min(index, Math.max(0, count - 1))));
@@ -207,6 +217,7 @@ function App() {
     setPrompt("");
     setError("");
     setNotice("");
+    pendingPptDownload.current = null;
     setExportJob(null);
     setHistory(false);
     setEvents([]);
@@ -233,6 +244,7 @@ function App() {
     setResearchMaxSources(6);
     setError("");
     setNotice("");
+    pendingPptDownload.current = null;
     setPrompt("");
     setSelected([]);
     setTab("preview");
@@ -388,17 +400,13 @@ function App() {
       if (active.current === pid) {
         setExportJob((prev) => mergeExportJob(prev, job));
         if (job.status === "succeeded") {
-          const link = document.createElement("a");
-          link.href = "/api/exports/" + job.id + "/download";
-          link.download = `presentation-${job.version_id.slice(0, 8)}.pptx`;
-          document.body.append(link);
-          link.click();
-          link.remove();
+          downloadPptx(job);
           setNotice(
-            "PPTX 已生成，下载已开始；若浏览器拦截下载，请点击结果区底部的“下载文件”。",
+            "PPTX 已生成并开始下载；若浏览器拦截，请再次点击“导出 PPTX”。",
           );
         } else {
-          setNotice("正在生成可编辑 PPTX，完成后会显示下载入口。");
+          pendingPptDownload.current = job.id;
+          setNotice("正在生成可编辑 PPTX，完成后会自动下载。");
         }
       }
     } catch (e) {
@@ -1039,33 +1047,6 @@ function App() {
                   </div>
                 )}
               </div>
-              {exportJob && (
-                <div className="export-bar">
-                  {exportJob.status === "succeeded" ? (
-                    <>
-                      <span>
-                        {exportJob.version_id === current.current_version
-                          ? "✓ PPTX 已就绪 · 版本"
-                          : "旧版本 PPTX（需重新导出当前修改）· 版本"}{" "}
-                        {exportJob.version_id?.slice(0, 8) ||
-                          current.current_version.slice(0, 8)}
-                      </span>
-                      <a href={"/api/exports/" + exportJob.id + "/download"}>
-                        下载文件 ↓
-                      </a>
-                    </>
-                  ) : (
-                    <span>
-                      {exportJob.status === "failed"
-                        ? "导出失败：" + exportJob.error
-                        : "正在生成可编辑 PPTX…"}
-                    </span>
-                  )}
-                </div>
-              )}
-              {exportJob?.status === "succeeded" && (
-                <ExportWarnings warnings={exportJob.warnings} />
-              )}
             </section>
           </div>
         )}
@@ -1109,6 +1090,14 @@ function App() {
 }
 function historyUrl(pid: string | null) {
   window.history.replaceState(null, "", pid ? "?project=" + pid : "/");
+}
+function downloadPptx(job: ExportJob) {
+  const link = document.createElement("a");
+  link.href = "/api/exports/" + job.id + "/download";
+  link.download = `presentation-${job.version_id.slice(0, 8)}.pptx`;
+  document.body.append(link);
+  link.click();
+  link.remove();
 }
 function Composer({
   prompt,

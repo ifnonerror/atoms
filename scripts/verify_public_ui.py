@@ -602,6 +602,7 @@ def run_ppt_download_case(
     path = output_dir / "downloaded-export.pptx"
     download.save_as(path)
     assert path.exists() and path.stat().st_size > 1000
+    assert page.locator(".export-bar").count() == 0
     with zipfile.ZipFile(path) as package:
         slide_names = sorted(
             name
@@ -609,7 +610,7 @@ def run_ppt_download_case(
             if re.fullmatch(r"ppt/slides/slide\d+\.xml", name)
         )
     assert slide_names, "downloaded file is not a PPTX package"
-    page.get_by_text(re.compile(r"PPTX 已生成，下载已开始")).wait_for(
+    page.get_by_text(re.compile(r"PPTX 已生成并开始下载")).wait_for(
         state="visible", timeout=10000
     )
     page.screenshot(
